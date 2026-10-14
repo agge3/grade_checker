@@ -30,6 +30,8 @@ maintainer must not move these entries into a numbered release or change
 
 - Fixed the import command's equivalent CLI output so importing all
   submissions does not emit redundant individual `--submission` options.
+- Prevented Canvas late markers from leaking into normalized submission
+  directory names.
 
 ### Deprecated
 

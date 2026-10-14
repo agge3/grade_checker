@@ -295,8 +295,13 @@ class SubmissionImporter:
             or the cleaned source name when no numeric component is present.
         """
         stem = Path(source_name).stem
+        # Late is Canvas submission metadata, never part of the stable
+        # student identifier. Remove both the bracketed marker used by Canvas
+        # and a delimiter-separated spelling seen in exported directories.
         stem = re.sub(r"\s*\[LATE\]\s*", "_", stem, flags=re.IGNORECASE)
-        match = re.match(r"^(.*?)[-_\s](\d+)(?:[-_\s].*)?$", stem)
+        stem = re.sub(r"(?i)(?:(?<=^)|(?<=[-_\s]))LATE(?=$|[-_\s])", "", stem)
+        stem = re.sub(r"[-_\s]+", "_", stem).strip("_ ")
+        match = re.match(r"^(.*?)[-_](\d+)(?:[-_].*)?$", stem)
         if match:
             name = match.group(1).rstrip("-_ ")
             stem = f"{name}_{match.group(2)}"

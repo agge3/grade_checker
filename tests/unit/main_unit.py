@@ -263,6 +263,14 @@ class WorkspaceReportTests(unittest.TestCase):
             importer._internal_name("Doe_Jane_[LATE]_123_456_HashTable.cpp"),
             "Doe_Jane_123",
         )
+        self.assertEqual(
+            importer._directory_group_key("Doe_Jane_123 [LATE]"),
+            "Doe_Jane_123",
+        )
+        self.assertEqual(
+            importer._internal_name("Doe_Jane_123_LATE_HashTable.cpp"),
+            "Doe_Jane_123",
+        )
 
     def test_method_search_parses_cpp_structure(self) -> None:
         """Recognize flexible method syntax without matching comments or strings."""
