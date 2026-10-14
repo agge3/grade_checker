@@ -45,15 +45,25 @@ def configured_submission_names_path(workspace: str | Path) -> Path | None:
 
 
 def load_submission_names(workspace: str | Path) -> dict[str, str]:
-    """Load non-empty human-readable names from the workspace mapping file.
+    """Load non-empty names from the workspace or its parent mapping file.
+
+    An explicitly configured mapping takes precedence, followed by a mapping
+    stored in the workspace itself and then a shared mapping beside the
+    workspace. This allows sibling workspaces under one grading-workspaces
+    directory to share student identifiers without copying the file.
 
     :param workspace: Root directory of the grading workspace.
     :return: Mapping from stable submission identifiers to display names.
     :raises ValueError: If the mapping file has an invalid header or duplicate
         submission identifiers.
     """
-    configured_path = configured_submission_names_path(workspace)
-    path = configured_path or submission_names_path(workspace)
+    workspace_root = Path(workspace).expanduser()
+    configured_path = configured_submission_names_path(workspace_root)
+    path = configured_path or submission_names_path(workspace_root)
+    if configured_path is None and not path.is_file():
+        parent_path = workspace_root.parent / SUBMISSION_NAMES_FILENAME
+        if parent_path.is_file():
+            path = parent_path
     if not path.is_file():
         if configured_path is not None:
             raise FileNotFoundError(

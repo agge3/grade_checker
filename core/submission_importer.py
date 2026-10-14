@@ -11,6 +11,7 @@ import shutil
 from typing import Iterable, Mapping
 from zipfile import BadZipFile, ZipFile
 
+from core.markdown import relative_markdown_link
 from core.submission_names import display_submission_name, load_submission_names, sync_submission_names
 
 
@@ -166,7 +167,11 @@ class SubmissionImporter:
             uml_status = str(uml.get("status", "not applicable")) if isinstance(uml, dict) else "not applicable"
             status = "missing" if not file_names else "warning" if submission.warnings else "pass"
             rows.append([
-                display_submission_name(submission.identifier, names),
+                relative_markdown_link(
+                    display_submission_name(submission.identifier, names),
+                    self.output_root / "students" / submission.identifier,
+                    summary_path,
+                ),
                 status,
                 f"{required_found}/{len(required_names)}" if required_names else "n/a",
                 uml_status,
@@ -189,10 +194,18 @@ class SubmissionImporter:
             for index, value in enumerate(values)
         ) + " |"
         separator = "| " + " | ".join("-" * max(3, width) for width in widths) + " |"
+        archive_reference = (
+            relative_markdown_link(
+                "source archive", result.raw_archive, summary_path
+            )
+            if result.raw_archive is not None
+            and result.raw_archive.is_relative_to(self.output_root)
+            else f"`{result.raw_archive}`"
+        )
         lines = [
             "# Import Summary", "",
-            f"Workspace path prefix: `{self.output_root}`  ",
-            f"Imported archive: `{result.raw_archive}`  ",
+            f"Workspace: {relative_markdown_link('workspace root', self.output_root, summary_path)}  ",
+            f"Imported archive: {archive_reference}  ",
             f"Ran at: {run_time}  ",
             f"Submissions imported: {len(result.submissions)}  ",
             f"Submissions requiring manual review: "
@@ -203,7 +216,14 @@ class SubmissionImporter:
         if warning_sections or result.warnings:
             lines.extend(["", "## Manual Review Warnings", ""])
             for identifier, warnings in warning_sections:
-                lines.append(f"### `{identifier}`")
+                submission_link = relative_markdown_link(
+                    display_submission_name(identifier, names),
+                    self.output_root / "students" / identifier,
+                    summary_path,
+                )
+                lines.append(
+                    f"### {submission_link}"
+                )
                 lines.extend(f"- {warning}" for warning in warnings)
             if result.warnings:
                 lines.append("### Import")

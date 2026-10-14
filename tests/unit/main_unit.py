@@ -89,6 +89,24 @@ class CreateWorkspaceTests(unittest.TestCase):
             self.assertFalse((output / "submission-identifiers.csv").exists())
             self.assertEqual(main.load_submission_names(output), {"Doe_123": "Doe Jane"})
 
+    def test_load_submission_names_falls_back_to_parent_workspace_mapping(self) -> None:
+        """Ensure sibling workspaces can share a parent identifier mapping."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "grading-workspaces" / "m2-revision"
+            workspace.mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            (workspace.parent / "submission-identifiers.csv").write_text(
+                "submission_identifier,human_readable_name\n"
+                "student_123,Student Example\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                main.load_submission_names(workspace),
+                {"student_123": "Student Example"},
+            )
+
     @patch("main.create_workspace", return_value=0)
     def test_main_dispatches_create_workspace(self, create_workspace) -> None:
         """Ensure the new command does not enter the legacy parser."""
@@ -412,7 +430,15 @@ class WorkspaceReportTests(unittest.TestCase):
             summary_text = report_result.summary.read_text(encoding="utf-8")
             self.assertIn("| Submission", summary_text)
             self.assertIn("Methods found (expected:", summary_text)
-            self.assertIn("| Ada Lovelace |", summary_text)
+            self.assertIn(
+                "| [Ada Lovelace](students/student/) |",
+                summary_text,
+            )
+            run_summary = next((workspace / "runs").glob("*.md"))
+            self.assertIn(
+                "| [Ada Lovelace](../students/student/) |",
+                run_summary.read_text(encoding="utf-8"),
+            )
             report_text = report_result.reports[0].read_text(encoding="utf-8")
             self.assertIn(f"Workspace path prefix: {workspace}", report_text)
             self.assertIn("<workspace-path>/students/student/build-output.log", report_text)
@@ -429,7 +455,8 @@ class WorkspaceReportTests(unittest.TestCase):
             notes_text = notes.read_text(encoding="utf-8")
             self.assertIn("# TA Notes: Ada Lovelace — Milestone 2", notes_text)
             self.assertIn("> [!INFO]- About TA notes", notes_text)
-            self.assertIn("different from `report.txt`", notes_text)
+            self.assertIn("different from [report.txt](report.txt)", notes_text)
+            self.assertIn("[overrides.json](overrides.json)", notes_text)
 
     def test_structured_submission_imports_source_and_uml_files(self) -> None:
         """Ensure Milestone 2 layout rules separate source and UML artifacts."""
@@ -466,7 +493,7 @@ class WorkspaceReportTests(unittest.TestCase):
             self.assertEqual(result.summary, root / "workspace/import-summary.md")
             summary_text = result.summary.read_text(encoding="utf-8")
             self.assertIn("# Import Summary", summary_text)
-            self.assertIn("| student    | warning", summary_text)
+            self.assertIn("| [student](students/student/) | warning", summary_text)
             self.assertIn("additional UML-directory file 'notes.txt' was ignored", summary_text)
 
     def test_structured_submission_accepts_flat_layout_with_warning(self) -> None:

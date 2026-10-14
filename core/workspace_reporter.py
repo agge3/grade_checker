@@ -15,6 +15,7 @@ import sys
 from collections.abc import Sequence
 from typing import Callable, Mapping, TypedDict
 
+from core.markdown import relative_markdown_link
 from core.similarity import SimilarityAnalyzer, temporary_source_index
 from core.submission_names import (
     display_submission_name,
@@ -231,6 +232,7 @@ class WorkspaceReporter:
             "ran_at": run_time,
             "submissions": [row["submission"] for row in summary_rows],
         })
+        summary = self.workspace / "report-summary.md"
         state_path.write_text(
             json.dumps({"rows": cumulative_rows, "history": history}, indent=2) + "\n",
             encoding="utf-8",
@@ -239,14 +241,15 @@ class WorkspaceReporter:
             self._write_summary(
                 summary_rows, run_time, "Reporting Run Summary",
                 len(summary_rows), available_count,
+                document_path=run_path,
             ),
             encoding="utf-8",
         )
-        summary = self.workspace / "report-summary.md"
         summary.write_text(
             self._write_summary(
                 cumulative_rows, run_time, "Grading Summary",
                 len(summary_rows), available_count, history,
+                document_path=summary,
             ),
             encoding="utf-8",
         )
@@ -328,6 +331,7 @@ class WorkspaceReporter:
         processed_count: int | None = None,
         total_count: int | None = None,
         history: list[object] | None = None,
+        document_path: Path | None = None,
     ) -> str:
         """Build the Markdown summary table for a reporting run.
 
@@ -337,8 +341,10 @@ class WorkspaceReporter:
         :param processed_count: Number of submissions processed in this run.
         :param total_count: Total submissions known in the workspace.
         :param history: Archived run records to link from the cumulative summary.
+        :param document_path: Markdown file receiving the generated content.
         :return: Markdown document content.
         """
+        summary_path = document_path or (self.workspace / "report-summary.md")
         expected = rows[0] if rows else {}
         headers = [
             "Submission", "Submission status", "Build status", "Runtime status",
@@ -350,7 +356,11 @@ class WorkspaceReporter:
         ]
         table_rows = [
             [
-                str(row.get("display_name", row["submission"])),
+                relative_markdown_link(
+                    str(row.get("display_name", row["submission"])),
+                    self.workspace / "students" / str(row["submission"]),
+                    summary_path,
+                ),
                 self._summary_status(str(row["submission_status"])),
                 self._summary_status(str(row["build_status"])),
                 self._summary_status(str(row["runtime_status"])),
@@ -374,7 +384,7 @@ class WorkspaceReporter:
         ) + " |"
         lines = [
             f"# {title}", "",
-            f"Workspace path prefix: `{self.workspace}`  ",
+            f"Workspace: {relative_markdown_link('workspace root', self.workspace, summary_path)}  ",
             f"Ran at: {run_time}  ",
             f"Submissions processed in this run: "
             f"{processed_count if processed_count is not None else len(rows)}  ",
@@ -385,12 +395,24 @@ class WorkspaceReporter:
         ]
         if history:
             lines.extend(["", "## Run History", ""])
-            lines.extend(
-                f"- `{record['ran_at']}`: "
-                f"{self._display_workspace_path(self.workspace / record['path'].removeprefix('<workspace-path>/'))} "
-                f"({len(record['submissions'])} submissions)"
-                for record in history if isinstance(record, dict)
-            )
+            for record in history:
+                if not isinstance(record, dict):
+                    continue
+                path_value = record.get("path")
+                if not isinstance(path_value, str):
+                    continue
+                relative_path = path_value.removeprefix("<workspace-path>/")
+                history_path = self.workspace / relative_path
+                history_label = Path(relative_path).as_posix()
+                submissions = record.get("submissions", [])
+                submission_count = (
+                    len(submissions) if isinstance(submissions, list) else 0
+                )
+                lines.append(
+                    f"- `{record.get('ran_at', 'unknown time')}`: "
+                    f"{relative_markdown_link(history_label, history_path, summary_path)} "
+                    f"({submission_count} submissions)"
+                )
         return "\n".join(lines) + "\n"
 
     @staticmethod
@@ -1217,14 +1239,14 @@ class WorkspaceReporter:
             "> [!INFO]- About TA notes\n"
             "> Use this file for human review notes, explanations, and decisions "
             "about this submission.\n>\n"
-            "> This is different from `report.txt`: the report is generated by "
+            "> This is different from [report.txt](report.txt): the report is generated by "
             "the application and records automated results, evidence, and logs. "
             "Do not edit the report to record manual grading decisions.\n>\n"
             "> Examples:\n>\n"
             "> - Explain a manual interpretation of a rubric criterion.\n"
             "> - Record a student clarification or a manual repair.\n"
             "> - Note what should be rechecked after a resubmission.\n>\n"
-            "> For structured corrections to automated findings, use `overrides.json`.\n",
+            "> For structured corrections to automated findings, use [overrides.json](overrides.json).\n",
             encoding="utf-8",
         )
 

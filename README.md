@@ -172,7 +172,9 @@ entries is ignored during layout detection.
 
 Each import also writes `import-summary.md` at the workspace root. The summary
 lists the import status, required-file counts, UML status, copied-file counts,
-and manual-review warnings for every submission.
+and manual-review warnings for every submission. Submission names in the
+summary link to their `students/<submission>/` directories with relative
+Markdown links.
 
 The workspace may use an external identifier mapping with the columns
 `submission_identifier,human_readable_name`. Fill in the second column to give
@@ -181,6 +183,9 @@ submissions readable names. The selected source path is recorded in
 with a local `submission-identifiers.csv` continue to work. The Canvas-
 generated identifier remains the stable directory and command-line key, while
 user-facing import and reporting output uses the readable name when available.
+When a workspace has no local mapping, Grade Checker also checks for
+`submission-identifiers.csv` in the workspace's parent directory, which lets
+related workspaces share one mapping.
 
 Legacy milestones continue to support the existing single-file recovery path.
 
@@ -233,6 +238,11 @@ build, and runtime statuses plus method and required-file counts. For scripted
 runs, provide the workspace directly. Each reporting command also writes a
 submission-only snapshot under `runs/`; `runs/summary-state.json` keeps the
 latest known row for every submission.
+
+Generated Markdown summaries use relative links: each student name links to
+that student's `students/<submission>/` directory, and the cumulative summary's
+run history links to the corresponding snapshot under `runs/`. This keeps the
+links working when the workspace is moved.
 
 Each `students/<submission>/` directory contains `src-files/`, metadata,
 reports, logs, notes, and overrides for that student.

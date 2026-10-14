@@ -18,7 +18,27 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+
+### Changed
+
+
+### Fixed
+
+
+### Deprecated
+
+### Removed
+
+### Breaking
+
+## [2.3.0] - 2026-10-13
+
+### Added
+
 - Added an AI-managed versioning workflow with approval-gated releases.
+- Added relative links from generated Markdown summaries to submission
+  directories and reporting-run snapshots.
+- Added parent-directory fallback for shared student identifier mappings.
 
 ### Changed
 

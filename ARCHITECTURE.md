@@ -22,6 +22,7 @@ main.py
   |
   +-- core.submission_importer -- preserves student-canvas-submissions and normalizes
                                    submissions into isolated workspaces
+  +-- core.markdown ------------ builds portable relative links for Markdown output
   +-- core.teacher_importer ---- preserves the teacher ZIP and extracts the
                                   selected template and grading references
   |
@@ -33,8 +34,10 @@ main.py
   |       +-- FileProcessor ----- normalizes file collections and opens files
   |       +-- tools.util -------- shared path, naming, and formatting helpers
   |
-  +-- core.reporter2.Reporter2 -- aggregates build/grading results and writes
-                                  text reports
+  +-- core.workspace_reporter -- aggregates workspace results and writes
+                                 Markdown summaries and text reports
+  +-- core.reporter2.Reporter2 - aggregates legacy build/grading results and
+                                 writes text reports
 ```
 
 ## Command flow
@@ -72,12 +75,16 @@ submission rules are optional milestone configuration under
 `submission.required_files` and `submission.optional_files`; the legacy
 `files` setting remains reserved for instructor/template files. The importer
 also writes the workspace-level `import-summary.md` with per-submission import
-statuses and manual-review warnings; the reporting workflow continues to own
-`report-summary.md`. The workspace also contains the user-editable
+statuses and manual-review warnings. Its submission names link to the
+corresponding student directories with paths relative to the summary; the
+reporting workflow continues to own `report-summary.md`. The workspace also
+contains the user-editable
 external identifier mapping from stable submission identifiers to optional
 human-readable names. The mapping source path is recorded in `workspace.json`
 and is read directly; existing workspaces with a local
-`submission-identifiers.csv` remain supported. Stable identifiers remain
+`submission-identifiers.csv` remain supported. If neither is present, the
+workspace's parent directory is checked for a shared
+`submission-identifiers.csv`. Stable identifiers remain
 directory and command-line keys, while user-facing output uses mapped names
 when available.
 Canvas-derived stable identifiers retain only the student name and first
@@ -113,6 +120,11 @@ the separate build and runtime logs. It clearly marks checks that are not execut
 workspace workflow. The
 legacy `<milestone> --report` flag remains a compatibility path for repository
 reporting and does not use the workspace workflow.
+
+The generated Markdown summaries use links relative to the document that
+contains them. Submission names link to their `students/{identifier}/`
+directories, and run-history entries link to their Markdown snapshots under
+`runs/`; therefore moving the workspace preserves those links.
 
 Each generated `students/<submission>/` directory contains the student's
 `src-files/`, metadata, report, logs, notes, and overrides.
