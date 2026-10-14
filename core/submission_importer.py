@@ -11,7 +11,7 @@ import shutil
 from typing import Iterable, Mapping
 from zipfile import BadZipFile, ZipFile
 
-from core.markdown import relative_markdown_link
+from core.markdown import relative_markdown_link, relative_markdown_path
 from core.submission_names import display_submission_name, load_submission_names, sync_submission_names
 
 
@@ -196,15 +196,22 @@ class SubmissionImporter:
         separator = "| " + " | ".join("-" * max(3, width) for width in widths) + " |"
         archive_reference = (
             relative_markdown_link(
-                "source archive", result.raw_archive, summary_path
+                relative_markdown_path(result.raw_archive, summary_path),
+                result.raw_archive,
+                summary_path,
             )
             if result.raw_archive is not None
             and result.raw_archive.is_relative_to(self.output_root)
             else f"`{result.raw_archive}`"
         )
+        workspace_reference = relative_markdown_link(
+            relative_markdown_path(self.output_root, summary_path),
+            self.output_root,
+            summary_path,
+        )
         lines = [
             "# Import Summary", "",
-            f"Workspace: {relative_markdown_link('workspace root', self.output_root, summary_path)}  ",
+            f"Workspace: {workspace_reference}  ",
             f"Imported archive: {archive_reference}  ",
             f"Ran at: {run_time}  ",
             f"Submissions imported: {len(result.submissions)}  ",

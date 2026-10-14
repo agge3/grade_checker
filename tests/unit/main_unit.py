@@ -434,9 +434,14 @@ class WorkspaceReportTests(unittest.TestCase):
                 "| [Ada Lovelace](students/student/) |",
                 summary_text,
             )
+            self.assertIn("Workspace: [./](./)", summary_text)
             run_summary = next((workspace / "runs").glob("*.md"))
             self.assertIn(
                 "| [Ada Lovelace](../students/student/) |",
+                run_summary.read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "Workspace: [../](../)",
                 run_summary.read_text(encoding="utf-8"),
             )
             report_text = report_result.reports[0].read_text(encoding="utf-8")
@@ -494,6 +499,7 @@ class WorkspaceReportTests(unittest.TestCase):
             summary_text = result.summary.read_text(encoding="utf-8")
             self.assertIn("# Import Summary", summary_text)
             self.assertIn("| [student](students/student/) | warning", summary_text)
+            self.assertIn("Workspace: [./](./)", summary_text)
             self.assertIn("additional UML-directory file 'notes.txt' was ignored", summary_text)
 
     def test_structured_submission_accepts_flat_layout_with_warning(self) -> None:

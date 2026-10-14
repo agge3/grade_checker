@@ -15,7 +15,7 @@ import sys
 from collections.abc import Sequence
 from typing import Callable, Mapping, TypedDict
 
-from core.markdown import relative_markdown_link
+from core.markdown import relative_markdown_link, relative_markdown_path
 from core.similarity import SimilarityAnalyzer, temporary_source_index
 from core.submission_names import (
     display_submission_name,
@@ -382,9 +382,14 @@ class WorkspaceReporter:
         separator = "| " + " | ".join(
             "-" * max(3, width) for width in widths
         ) + " |"
+        workspace_link = relative_markdown_link(
+            relative_markdown_path(self.workspace, summary_path),
+            self.workspace,
+            summary_path,
+        )
         lines = [
             f"# {title}", "",
-            f"Workspace: {relative_markdown_link('workspace root', self.workspace, summary_path)}  ",
+            f"Workspace: {workspace_link}  ",
             f"Ran at: {run_time}  ",
             f"Submissions processed in this run: "
             f"{processed_count if processed_count is not None else len(rows)}  ",
