@@ -26,6 +26,22 @@ pip install -r requirements.txt
 The interactive workspace selector uses `questionary`, which is installed by
 the requirements above.
 
+### Interactive and scripted commands
+
+Every user-facing command has an interactive equivalent. Omit the values you
+want to choose through prompts; after a successful interactive run, Grade
+Checker prints a shell-safe `Equivalent command` that can be copied for a
+repeatable scripted run. Fully specified commands do not prompt.
+
+This applies to workspace creation, both import workflows, reporting,
+similarity analysis, report indexes, file indexes, and the runtime/buildtime
+index shortcuts. Running `python3 main.py` with no arguments interactively
+opens the legacy milestone workflow and asks for the milestone and operations.
+
+Human-facing terminal output uses color when supported. Color is omitted for
+redirected output and when `NO_COLOR` is set; reports, logs, and other
+machine-readable files never contain terminal escape sequences.
+
 #### env
 ```bash
 USERNAME=${github_username}
@@ -330,6 +346,9 @@ python3 main.py report \
   --code-analyzer /path/to/CodeAnalyzer
 ```
 
+Use `--skip-code-analyzer` in a scripted run when similarity analysis should
+be disabled explicitly.
+
 To run only the similarity analyzer, without rebuilding submissions or
 rewriting `report-summary.md`, use:
 
@@ -355,24 +374,24 @@ Manual notes should go in `notes.md`, while structured corrections belong in
 Console output and reports show the absolute workspace path once as a path
 prefix; paths inside the workspace are then displayed as `<workspace-path>/...`.
 
-Use the explicit reporting command for new invocations. Without a milestone,
-it presents the available milestone configurations as a keyboard-navigable
-selection prompt:
+Use the explicit workspace reporting command for new invocations. Without a
+workspace, it presents the available grading workspaces as a
+keyboard-navigable selection prompt:
 
 ```bash
 python3 main.py report
 ```
 
-For scripted runs, provide the milestone directly:
+For scripted runs, provide the workspace directly:
 
 ```bash
-python3 main.py report milestone2-hugh
+python3 main.py report --workspace grading-workspaces/milestone2
 ```
 
 The older `python3 main.py milestone2-hugh --report` form remains supported for
-existing scripts and behaves the same way. The explicit command is the intended
-place to add workspace-native reporting as that workflow replaces the legacy
-repository reporter.
+existing scripts. Running `python3 main.py` interactively also supports the
+legacy fetch, grade, and report workflow and prints its equivalent command when
+it completes.
 
 ### To run all tests:
 ```bash

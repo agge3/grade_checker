@@ -108,7 +108,10 @@ class WorkspaceReporter:
         elif not self.disable_code_analyzer and self.code_analyzer_path is None:
             self.code_analyzer_path = self._find_repository_analyzer()
             if self.code_analyzer_path is not None:
-                print(f"Default CodeAnalyzer found at: {self.code_analyzer_path}")
+                print(
+                    f"{self._colorize('Default CodeAnalyzer found at:', 'cyan')} "
+                    f"{self.code_analyzer_path}"
+                )
         runs_root = self.workspace / "runs"
         runs_root.mkdir(parents=True, exist_ok=True)
         local_now = datetime.now().astimezone().replace(microsecond=0)

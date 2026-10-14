@@ -23,8 +23,13 @@ maintainer must not move these entries into a numbered release or change
 ### Changed
 
 - Updated workspace and project documentation for ongoing version tracking.
+- Added interactive equivalents and copyable CLI output to existing commands,
+  with terminal-aware color for human-facing command output.
 
 ### Fixed
+
+- Fixed the import command's equivalent CLI output so importing all
+  submissions does not emit redundant individual `--submission` options.
 
 ### Deprecated
 

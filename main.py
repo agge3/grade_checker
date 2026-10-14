@@ -38,6 +38,98 @@ from core.report_index import (
     ReportIndexResult,
 )
 
+
+def _colorize(text: str, color: str) -> str:
+    """Apply terminal color to human-facing command output when supported.
+
+    :param text: Text to format for display.
+    :param color: ANSI color name from the shared command-output palette.
+    :return: Colored text for an interactive terminal, otherwise unchanged text.
+    """
+    prefix = {
+        "red": "\033[31m",
+        "green": "\033[32m",
+        "yellow": "\033[33m",
+        "blue": "\033[34m",
+        "cyan": "\033[36m",
+    }.get(color)
+    if prefix and sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
+        return f"{prefix}{text}\033[0m"
+    return text
+
+
+def _print_equivalent_command(command: Sequence[str]) -> None:
+    """Print a shell-safe command that reproduces an interactive operation.
+
+    :param command: Individual executable and argument tokens to quote for a
+        POSIX-compatible shell.
+    """
+    command_text = shlex.join([str(token) for token in command])
+    print(
+        f"{_colorize('Equivalent command:', 'cyan')} "
+        f"{_colorize(command_text, 'green')}"
+    )
+
+
+def _append_option(
+    command: list[str], option: str, value: str | None
+) -> None:
+    """Append an optional command-line option and value when selected.
+
+    :param command: Mutable command token list to extend.
+    :param option: Option name, including its leading dashes.
+    :param value: Selected value, or ``None`` when the option is omitted.
+    """
+    if value is not None:
+        command.extend((option, value))
+
+
+def _append_repeated_options(
+    command: list[str], option: str, values: Sequence[str]
+) -> None:
+    """Append repeated command-line options for a sequence of values.
+
+    :param command: Mutable command token list to extend.
+    :param option: Repeated option name, including its leading dashes.
+    :param values: Values selected by the interactive workflow.
+    """
+    for value in values:
+        command.extend((option, value))
+
+
+def _print_index_command(
+    command_name: str,
+    workspace: str,
+    output: str | Path | None,
+    name_mode: str,
+    include_extension: bool,
+    filepath_values: Sequence[str] = (),
+    group_by_submission: bool = False,
+) -> None:
+    """Print the CLI form of a completed report-index operation.
+
+    :param command_name: Canonical index command name.
+    :param workspace: Workspace selected for indexing.
+    :param output: Optional custom output directory.
+    :param name_mode: Link naming mode selected by the user.
+    :param include_extension: Whether link extensions are included.
+    :param filepath_values: File or directory paths selected for a general
+        index operation.
+    :param group_by_submission: Whether multi-file links are grouped by
+        submission.
+    """
+    command = ["python3", "main.py", command_name, "--workspace", workspace]
+    _append_repeated_options(command, "--file", filepath_values)
+    _append_option(command, "--output", str(output) if output else None)
+    if name_mode != "identifier":
+        command.extend(("--name-by", name_mode))
+    if include_extension:
+        command.append("--include-extension")
+    if group_by_submission:
+        command.append("--group-by-submission")
+    _print_equivalent_command(command)
+
+
 # Grade HashTable.
 def grade_hash_table():
     from core.build import Build
@@ -114,10 +206,13 @@ def _print_workspace_result(workspace: Workspace) -> None:
 
     :param workspace: Initialized grading workspace to summarize.
     """
-    print(f"Created grading workspace: {workspace.root}")
-    print(f"Workspace configuration: {workspace.configuration_path}")
+    print(f"{_colorize('Created grading workspace:', 'green')} {workspace.root}")
+    print(
+        f"{_colorize('Workspace configuration:', 'cyan')} "
+        f"{workspace.configuration_path}"
+    )
     if workspace.milestone:
-        print(f"Milestone: {workspace.milestone}")
+        print(f"{_colorize('Milestone:', 'cyan')} {workspace.milestone}")
 
 
 def _interactive_workspace_path(workspace_name: str) -> Path:
@@ -144,6 +239,7 @@ def create_workspace(arguments: Sequence[str]) -> int:
     """
     parser = _create_workspace_parser()
     args = parser.parse_args(list(arguments))
+    interactive = not args.output or not args.identifier_file or not args.milestone
     if args.output:
         output = Path(args.output)
     else:
@@ -178,6 +274,13 @@ def create_workspace(arguments: Sequence[str]) -> int:
         identifier_file=identifier_file,
     )
     _print_workspace_result(workspace)
+    if interactive:
+        command = [
+            "python3", "main.py", "create-workspace", "--output", str(output)
+        ]
+        _append_option(command, "--milestone", milestone)
+        _append_option(command, "--identifier-file", identifier_file)
+        _print_equivalent_command(command)
     return 0
 
 
@@ -223,22 +326,28 @@ def _print_import_result(result: ImportResult) -> None:
 
     :param result: Import result to summarize.
     """
-    print(f"Imported submissions: {len(result.submissions)}")
+    print(
+        f"{_colorize('Imported submissions:', 'green')} "
+        f"{len(result.submissions)}"
+    )
     if result.raw_archive:
-        print(f"Student-canvas-submissions: {result.raw_archive}")
+        print(
+            f"{_colorize('Student-canvas-submissions:', 'cyan')} "
+            f"{result.raw_archive}"
+        )
     if result.summary:
-        print(f"Import summary: {result.summary}")
+        print(f"{_colorize('Import summary:', 'cyan')} {result.summary}")
     names = load_submission_names(result.summary.parent) if result.summary else {}
     for submission in result.submissions:
         print(
-            f"  {format_submission_label(submission.identifier, names)}: "
+            f"  {_colorize(format_submission_label(submission.identifier, names), 'green')}: "
             f"{submission.workspace}"
         )
         for warning in submission.warnings:
-            print(f"    warning: {warning}")
+            print(f"    {_colorize('warning:', 'yellow')} {warning}")
     for warning in result.warnings:
         if not any(warning.endswith(item) for submission in result.submissions for item in submission.warnings):
-            print(f"warning: {warning}")
+            print(f"{_colorize('warning:', 'yellow')} {warning}")
 
 
 def _print_import_command(
@@ -271,7 +380,7 @@ def _print_import_command(
         command.extend(("--optional-file", optional_file))
     for submission in submissions or []:
         command.extend(("--submission", submission))
-    print(f"Equivalent command: {shlex.join(command)}")
+    _print_equivalent_command(command)
 
 
 def _existing_workspaces() -> list[Path]:
@@ -591,12 +700,12 @@ def _select_submission_numbers(
 
 def _select_import_submissions(
     submissions: list[str], questionary: object | None
-) -> list[str]:
+) -> list[str] | None:
     """Prompt for the archive submissions that should be imported.
 
     :param submissions: Source names discovered in the Canvas archive.
     :param questionary: Loaded questionary module, or ``None`` when unavailable.
-    :return: Source names selected for import.
+    :return: Explicitly selected source names, or ``None`` to import all.
     :raises ValueError: If the selection is cancelled or empty.
     """
     if not submissions:
@@ -608,7 +717,7 @@ def _select_import_submissions(
         if import_all is None:
             raise ValueError("Submission selection was cancelled.")
         if import_all:
-            return submissions
+            return None
         selected = questionary.checkbox(
             "Select submissions to import:",
             choices=[questionary.Choice(item, value=item) for item in submissions],
@@ -620,7 +729,7 @@ def _select_import_submissions(
         return selected
     import_all = input("Import all submissions? [Y/n]: ").strip().lower()
     if not import_all or import_all in {"y", "yes"}:
-        return submissions
+        return None
     print("Select submissions to import (comma-separated numbers):")
     for index, submission in enumerate(submissions, start=1):
         print(f"  {index}. {submission}")
@@ -648,6 +757,7 @@ def import_submissions(arguments: Sequence[str]) -> int:
     """
     parser = _import_submissions_parser()
     args = parser.parse_args(list(arguments))
+    interactive = not args.workspace or not args.student_canvas_submissions
     try:
         import questionary
     except ImportError:
@@ -676,7 +786,7 @@ def import_submissions(arguments: Sequence[str]) -> int:
             configured_submission = submission_value
     if args.student_canvas_submissions:
         submissions_value = args.student_canvas_submissions
-    elif questionary is None:
+    elif questionary is None or not sys.stdin.isatty() or not sys.stdout.isatty():
         submissions_value = _clean_entered_value(
             input("Student-canvas-submissions ZIP: ")
         )
@@ -696,10 +806,12 @@ def import_submissions(arguments: Sequence[str]) -> int:
         required_file = required_files[0]
     elif required_files:
         required_file = required_files[0]
-    elif questionary is None:
+    elif questionary is None or not sys.stdin.isatty() or not sys.stdout.isatty():
+        interactive = True
         required_file = _clean_entered_value(input("Required student filename: "))
         required_files = [required_file]
     else:
+        interactive = True
         required_file = questionary.text("Required student filename:").ask()
         if required_file is None:
             raise ValueError("Required filename prompt was cancelled.")
@@ -710,7 +822,8 @@ def import_submissions(arguments: Sequence[str]) -> int:
     if optional_files is None and isinstance(configured_optional, list):
         optional_files = [str(item) for item in configured_optional if isinstance(item, str)]
     if optional_files is None:
-        if questionary is None:
+        interactive = True
+        if questionary is None or not sys.stdin.isatty() or not sys.stdout.isatty():
             optional_value = input("Optional files [README.md]: ")
         else:
             optional_value = questionary.text(
@@ -734,6 +847,7 @@ def import_submissions(arguments: Sequence[str]) -> int:
     )
     selected_submissions = args.submissions
     if selected_submissions is None and sys.stdin.isatty() and sys.stdout.isatty():
+        interactive = True
         selected_submissions = _select_import_submissions(
             importer.available_submissions(), questionary
         )
@@ -746,13 +860,6 @@ def import_submissions(arguments: Sequence[str]) -> int:
             )
     if not workspace_value or not submissions_value:
         raise ValueError("Workspace and student-canvas-submissions are required.")
-    _print_import_command(
-        workspace_value,
-        submissions_value,
-        required_files,
-        optional_files,
-        selected_submissions,
-    )
     importer = SubmissionImporter(
         submissions_value,
         workspace_root,
@@ -764,6 +871,14 @@ def import_submissions(arguments: Sequence[str]) -> int:
     )
     result = importer.import_submissions()
     _print_import_result(result)
+    if interactive:
+        _print_import_command(
+            workspace_value,
+            submissions_value,
+            required_files,
+            optional_files,
+            selected_submissions,
+        )
     return 0
 
 
@@ -790,17 +905,41 @@ def _print_teacher_import_result(result: TeacherImportResult) -> None:
 
     :param result: Teacher import result to summarize.
     """
-    print(f"Teacher archive preserved at: {result.raw_archive}")
-    print(f"Template ZIP: {result.template_member}")
     print(
-        f"Template files imported to: {result.template_root} "
+        f"{_colorize('Teacher archive preserved at:', 'green')} "
+        f"{result.raw_archive}"
+    )
+    print(f"{_colorize('Template ZIP:', 'cyan')} {result.template_member}")
+    print(
+        f"{_colorize('Template files imported to:', 'cyan')} {result.template_root} "
         f"({len(result.template_files)} files)"
     )
     print(
-        f"Teacher reference files imported to: {result.reference_root} "
+        f"{_colorize('Teacher reference files imported to:', 'cyan')} "
+        f"{result.reference_root} "
         f"({len(result.reference_files)} files)"
     )
-    print(f"Import metadata written to: {result.metadata_path}")
+    print(
+        f"{_colorize('Import metadata written to:', 'cyan')} "
+        f"{result.metadata_path}"
+    )
+
+
+def _print_teacher_import_command(
+    workspace: str, teacher_zip: str, template_member: str
+) -> None:
+    """Print the CLI form of a completed teacher-materials import.
+
+    :param workspace: Workspace selected for the import.
+    :param teacher_zip: Teacher archive selected for the import.
+    :param template_member: Nested template ZIP member selected from the archive.
+    """
+    _print_equivalent_command([
+        "python3", "main.py", "import-teacher-zip",
+        "--workspace", workspace,
+        "--teacher-zip", teacher_zip,
+        "--template-zip", template_member,
+    ])
 
 
 def import_teacher_zip(arguments: Sequence[str]) -> int:
@@ -812,6 +951,9 @@ def import_teacher_zip(arguments: Sequence[str]) -> int:
     :raises ValueError: If either archive is invalid or unsafe.
     """
     args = _import_teacher_parser().parse_args(list(arguments))
+    interactive = (
+        not args.workspace or not args.teacher_zip or not args.template_zip
+    )
     try:
         import questionary
     except ImportError:
@@ -824,7 +966,7 @@ def import_teacher_zip(arguments: Sequence[str]) -> int:
     )
     if args.teacher_zip:
         teacher_zip_value = _clean_entered_value(args.teacher_zip)
-    elif questionary is None:
+    elif questionary is None or not sys.stdin.isatty() or not sys.stdout.isatty():
         teacher_zip_value = _clean_entered_value(input("Teacher ZIP: "))
     else:
         teacher_zip_value = questionary.path("Teacher ZIP:").ask()
@@ -836,11 +978,19 @@ def import_teacher_zip(arguments: Sequence[str]) -> int:
         raise ValueError("Workspace and teacher ZIP are required.")
 
     importer = TeacherImporter(teacher_zip_value, workspace_value, args.template_zip or "")
-    template_member = args.template_zip or _select_template_member(importer)
+    template_member = (
+        _clean_entered_value(args.template_zip)
+        if args.template_zip
+        else _select_template_member(importer)
+    )
     result = TeacherImporter(
         teacher_zip_value, workspace_value, template_member
     ).import_teacher_archive()
     _print_teacher_import_result(result)
+    if interactive:
+        _print_teacher_import_command(
+            workspace_value, teacher_zip_value, template_member
+        )
     return 0
 
 
@@ -917,9 +1067,15 @@ def _report_parser() -> argparse.ArgumentParser:
         action="append",
         help="Report one or more normalized submission identifiers; repeat the option",
     )
-    parser.add_argument(
+    analyzer_group = parser.add_mutually_exclusive_group()
+    analyzer_group.add_argument(
         "--code-analyzer",
         help="CodeAnalyzer.cpp or its containing directory",
+    )
+    analyzer_group.add_argument(
+        "--skip-code-analyzer",
+        action="store_true",
+        help="Skip similarity analysis instead of discovering CodeAnalyzer",
     )
     return parser
 
@@ -954,6 +1110,7 @@ def analyze(arguments: Sequence[str]) -> int:
     :raises ValueError: If the analyzer source is invalid.
     """
     args = _analyze_parser().parse_args(list(arguments))
+    interactive = not args.workspace
     workspace = Path(
         _clean_entered_value(args.workspace)
         if args.workspace
@@ -981,7 +1138,17 @@ def analyze(arguments: Sequence[str]) -> int:
     analyzer = SimilarityAnalyzer(analyzer_path)
     with temporary_source_index(students_root) as source_index:
         analyzer.run(source_index, output_path)
-    print(f"Similarity report: {_display_workspace_path(workspace, output_path)}")
+    print(
+        f"{_colorize('Similarity report:', 'green')} "
+        f"{_display_workspace_path(workspace, output_path)}"
+    )
+    if interactive:
+        command = [
+            "python3", "main.py", "analyze-similarity",
+            "--workspace", str(workspace),
+        ]
+        _append_option(command, "--code-analyzer", args.code_analyzer)
+        _print_equivalent_command(command)
     return 0
 
 
@@ -1022,6 +1189,13 @@ def report_index(arguments: Sequence[str]) -> int:
     :return: Zero after the index is created.
     """
     args = _report_index_parser().parse_args(list(arguments))
+    interactive = (
+        not args.workspace
+        or (
+            args.name_by is None and args.include_extension is None
+            and sys.stdin.isatty() and sys.stdout.isatty()
+        )
+    )
     workspace = args.workspace or _select_workspace_interactively()
     name_mode, include_extension = _resolve_index_naming_options(
         args.name_by, args.include_extension
@@ -1032,8 +1206,13 @@ def report_index(arguments: Sequence[str]) -> int:
         result = create_report_index(
             workspace, args.output, name_mode, include_extension
         )
-    print(f"Report index: {result.directory}")
-    print(f"Report links created: {len(result.links)}")
+    print(f"{_colorize('Report index:', 'green')} {result.directory}")
+    print(f"{_colorize('Report links created:', 'cyan')} {len(result.links)}")
+    if interactive:
+        _print_index_command(
+            "generate-index-report", str(workspace), args.output,
+            name_mode, include_extension,
+        )
     return 0
 
 
@@ -1159,6 +1338,19 @@ def generate_index(arguments: Sequence[str]) -> int:
     :return: Zero after the index is created.
     """
     args = _index_parser().parse_args(list(arguments))
+    interactive = (
+        not args.workspace
+        or not (args.filepaths or args.filepath_arg)
+        or (
+            args.group_by_submission is None
+            and len(args.filepaths or args.filepath_arg) > 1
+            and sys.stdin.isatty() and sys.stdout.isatty()
+        )
+        or (
+            args.name_by is None and args.include_extension is None
+            and sys.stdin.isatty() and sys.stdout.isatty()
+        )
+    )
     workspace = args.workspace or _select_workspace_interactively()
     filepaths = args.filepaths or args.filepath_arg
     selected_filepaths = filepaths or _select_index_file_interactively(workspace)
@@ -1183,8 +1375,13 @@ def generate_index(arguments: Sequence[str]) -> int:
             workspace, filepath, args.output, name_mode, include_extension,
             group_by_submission,
         )
-    print(f"Index: {result.directory}")
-    print(f"Links created: {len(result.links)}")
+    print(f"{_colorize('Index:', 'green')} {result.directory}")
+    print(f"{_colorize('Links created:', 'cyan')} {len(result.links)}")
+    if interactive:
+        _print_index_command(
+            "generate-index", str(workspace), args.output,
+            name_mode, include_extension, selected_filepaths, group_by_submission,
+        )
     return 0
 
 
@@ -1302,6 +1499,13 @@ def _log_index(
     :return: Zero after the index is created.
     """
     args = _log_index_parser(command, default_directory).parse_args(list(arguments))
+    interactive = (
+        not args.workspace
+        or (
+            args.name_by is None and args.include_extension is None
+            and sys.stdin.isatty() and sys.stdout.isatty()
+        )
+    )
     workspace = args.workspace or _select_workspace_interactively()
     name_mode, include_extension = _resolve_index_naming_options(
         args.name_by, args.include_extension
@@ -1312,8 +1516,13 @@ def _log_index(
         result = create_index(
             workspace, args.output, name_mode, include_extension
         )
-    print(f"{label} log index: {result.directory}")
-    print(f"Log links created: {len(result.links)}")
+    print(f"{_colorize(f'{label} log index:', 'green')} {result.directory}")
+    print(f"{_colorize('Log links created:', 'cyan')} {len(result.links)}")
+    if interactive:
+        _print_index_command(
+            command, str(workspace), args.output,
+            name_mode, include_extension,
+        )
     return 0
 
 
@@ -1361,7 +1570,7 @@ def _select_code_analyzer_interactively(
         import questionary
     except ImportError:
         questionary = None
-    if questionary is not None:
+    if questionary is not None and sys.stdin.isatty() and sys.stdout.isatty():
         choice = questionary.select(
             "Similarity analyzer:", choices=choices, default=choices[0]
         ).ask()
@@ -1373,7 +1582,7 @@ def _select_code_analyzer_interactively(
     if choice == default_choice:
         return default
     if choice == "Specify a custom CodeAnalyzer path":
-        if questionary is not None:
+        if questionary is not None and sys.stdin.isatty() and sys.stdout.isatty():
             value = questionary.path("CodeAnalyzer path:").ask()
         else:
             value = input("CodeAnalyzer path: ").strip()
@@ -1381,6 +1590,34 @@ def _select_code_analyzer_interactively(
             raise ValueError("A custom CodeAnalyzer path is required.")
         return Path(value).expanduser()
     return None
+
+
+def _print_report_command(
+    workspace: str,
+    submission: Sequence[str] | None,
+    code_analyzer: str | Path | None,
+    skip_code_analyzer: bool = False,
+) -> None:
+    """Print the CLI form of a completed workspace-report operation.
+
+    :param workspace: Workspace selected for reporting.
+    :param submission: Selected submission identifiers, or ``None`` for all.
+    :param code_analyzer: Selected CodeAnalyzer path, or ``None`` to use the
+        command's default discovery behavior.
+    :param skip_code_analyzer: Whether similarity analysis was disabled.
+    """
+    command = [
+        "python3", "main.py", "report", "--workspace", workspace,
+    ]
+    _append_repeated_options(command, "--submission", list(submission or []))
+    if skip_code_analyzer:
+        command.append("--skip-code-analyzer")
+    else:
+        _append_option(
+            command, "--code-analyzer",
+            str(code_analyzer) if code_analyzer else None,
+        )
+    _print_equivalent_command(command)
 
 
 def report(arguments: Sequence[str]) -> int:
@@ -1391,6 +1628,7 @@ def report(arguments: Sequence[str]) -> int:
     """
     args = _report_parser().parse_args(list(arguments))
     interactive_workspace = not args.workspace
+    interactive = interactive_workspace
     workspace = (
         _clean_entered_value(args.workspace)
         if args.workspace
@@ -1400,7 +1638,9 @@ def report(arguments: Sequence[str]) -> int:
     if submission is None and interactive_workspace:
         submission = _select_submission_interactively(workspace)
     reporter = WorkspaceReporter(workspace)
-    if args.code_analyzer:
+    if args.skip_code_analyzer:
+        reporter.disable_code_analyzer = True
+    elif args.code_analyzer:
         reporter.code_analyzer_path = Path(args.code_analyzer).expanduser()
     elif interactive_workspace:
         reporter.code_analyzer_path = _select_code_analyzer_interactively(
@@ -1409,6 +1649,11 @@ def report(arguments: Sequence[str]) -> int:
         reporter.disable_code_analyzer = reporter.code_analyzer_path is None
     result = reporter.report(submission=submission)
     _print_workspace_report_result(result)
+    if interactive:
+        _print_report_command(
+            str(workspace), submission, reporter.code_analyzer_path,
+            reporter.disable_code_analyzer,
+        )
     return 0
 
 
@@ -1417,13 +1662,22 @@ def _print_workspace_report_result(result: WorkspaceReportResult) -> None:
 
     :param result: Workspace report result to summarize.
     """
-    print(f"Workspace path prefix: {result.workspace}")
-    print(f"Workspace reports generated: {len(result.reports)}")
-    for report_path in result.reports:
-        print(f"  Report: {_display_workspace_path(result.workspace, report_path)}")
-    print(f"Summary report: {_display_workspace_path(result.workspace, result.summary)}")
+    print(f"{_colorize('Workspace path prefix:', 'cyan')} {result.workspace}")
     print(
-        "Similarity report: "
+        f"{_colorize('Workspace reports generated:', 'green')} "
+        f"{len(result.reports)}"
+    )
+    for report_path in result.reports:
+        print(
+            f"  {_colorize('Report:', 'cyan')} "
+            f"{_display_workspace_path(result.workspace, report_path)}"
+        )
+    print(
+        f"{_colorize('Summary report:', 'cyan')} "
+        f"{_display_workspace_path(result.workspace, result.summary)}"
+    )
+    print(
+        f"{_colorize('Similarity report:', 'cyan')} "
         f"{_display_workspace_path(result.workspace, result.similarity_report)}"
     )
 
@@ -1448,10 +1702,125 @@ def _run_report(milestone: str, cfg: config.Config) -> None:
     """
     from core.reporter2 import Reporter2
 
-    print("main: Entered Reporter.")
+    print(_colorize("main: Entered Reporter.", "cyan"))
     reporter = Reporter2(milestone, cfg)
     reporter._report()
     reporter.report()
+
+
+def _legacy_parser() -> argparse.ArgumentParser:
+    """Build the parser for the legacy milestone workflow.
+
+    :return: Parser describing milestone, fetch, grade, and report options.
+    """
+    parser = argparse.ArgumentParser(prog="Grade Checker")
+    parser.add_argument("milestone")
+    parser.add_argument(
+        "-f", "--fetch", action="store_true", help="Fetch GitHub(R) repos."
+    )
+    parser.add_argument(
+        "-g", "--grade", action="store_true", help="Grade fetched repos."
+    )
+    parser.add_argument(
+        "-r", "--report", action="store_true",
+        help="Grade and report fetched repos.",
+    )
+    return parser
+
+
+def _select_legacy_arguments() -> list[str]:
+    """Collect legacy milestone workflow choices through terminal prompts.
+
+    :return: Argument tokens that reproduce the selected legacy workflow.
+    :raises ValueError: If a workflow choice is unknown or empty.
+    """
+    milestone = input("Milestone configuration: ").strip()
+    if not milestone:
+        raise ValueError("A milestone configuration is required.")
+    operation_value = input(
+        "Operations (fetch, grade, report; comma-separated) [report]: "
+    ).strip().lower()
+    operations = [item.strip() for item in operation_value.split(",") if item.strip()]
+    if not operations:
+        operations = ["report"]
+    invalid = [item for item in operations if item not in {"fetch", "grade", "report"}]
+    if invalid:
+        raise ValueError(
+            "Unknown operation(s): " + ", ".join(invalid)
+        )
+    flags = {
+        "fetch": "--fetch",
+        "grade": "--grade",
+        "report": "--report",
+    }
+    return [milestone, *(flags[item] for item in dict.fromkeys(operations))]
+
+
+def _run_legacy_workflow(
+    command_arguments: Sequence[str], interactive: bool = False
+) -> int:
+    """Run the legacy milestone fetch, grade, and report workflow.
+
+    :param command_arguments: Milestone and workflow flags to execute.
+    :param interactive: Whether the arguments came from the interactive entry
+        point and therefore require a copyable equivalent afterward.
+    :return: Zero after the selected workflow completes.
+    """
+    parser = _legacy_parser()
+    args = parser.parse_args(list(command_arguments))
+
+    # EXPECTS: _milestoneX-hugh.json
+    match = re.search(r"^(\w+)-.*$", args.milestone)
+    if match is None:
+        raise ValueError(
+            "Milestone configuration must use the '<milestone>-<profile>' form."
+        )
+    milestone = match[1]
+
+    cfg = config.load_config(args.milestone)
+
+    if args.fetch:
+        from core.fetch import Fetcher
+
+        fetcher = Fetcher(milestone, cfg)
+        fetcher.fetch()
+
+    if args.grade:
+        from core.build import Build
+        from core.grader import Grader
+        from core.shell import Shell
+
+        shell = Shell()
+        grader = Grader(shell, milestone, cfg)
+
+        name = ""   # pwd and regex capture project root
+        score = cfg["grading"]["points"]
+        # BUG: The score is initialized but never updated, displayed, returned,
+        # or written to a report in this code path.
+
+        if cfg["options"]["build"]:
+            build = Build(milestone, cfg)
+            out, res = build.make_run()
+
+            if not res:
+                # score -= cfg["grading"]["build"]
+                print(_colorize("Build unsuccessful. Report:", "red"))
+                print(out)
+
+        # BUG: All substantive grading checks below are commented out, so
+        # --grade currently performs a build only.
+            else:
+                print(_colorize("Build successful. Report:", "green"))
+                print(out)
+
+    if args.report:
+        # Compatibility path for existing scripts. New invocations should use
+        # `python3 main.py report` instead.
+        _run_report(milestone, cfg)
+
+    if interactive:
+        _print_equivalent_command(["python3", "main.py", *command_arguments])
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1487,85 +1856,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "generate-index-buildtime-log", "generate-index-buildtime"
     }:
         return buildtime_log_index(command_arguments[1:])
-
-    parser = argparse.ArgumentParser(
-            prog = "Grade Checker"
-    )
-    parser.add_argument("milestone")
-    parser.add_argument("-f", "--fetch", action="store_true",
-                        help="Fetch GitHub(R) repos.")
-    parser.add_argument("-g", "--grade", action="store_true",
-                        help="Grade fetched repos.")
-    parser.add_argument("-r", "--report", action="store_true",
-                        help="Grade and report fetched repos.")
-
-    args = parser.parse_args(command_arguments)
-
-    # EXPECTS: _milestoneX-hugh.json
-    reg = re.search(r"^(\w+)-.*$", args.milestone)
-    milestone = reg[1]  # expected output: milestoneX
-
-    cfg = config.load_config(args.milestone)
-
-    if args.fetch:
-        from core.fetch import Fetcher
-
-        fetcher = Fetcher(milestone, cfg)
-        fetcher.fetch()
-
-    if args.grade:
-        from core.build import Build
-        from core.grader import Grader
-        from core.shell import Shell
-
-        shell = Shell()
-        grader = Grader(shell, milestone, cfg)
-
-        name = ""   # pwd and regex capture project root
-        score = cfg["grading"]["points"]
-        # BUG: The score is initialized but never updated, displayed, returned,
-        # or written to a report in this code path.
-        
-        if cfg["options"]["build"]:
-            build = Build(milestone, cfg)
-            out, res = build.make_run()
-            
-            if not res:
-                # score -= cfg["grading"]["build"]
-                print("Build unsuccessful. Report:")
-                print(out)
-
-        # BUG: All substantive grading checks below are commented out, so
-        # --grade currently performs a build only.
-            else:
-                print("Build successful. Report:")
-                print(out)
-
-        # if cfg["extra_credit"]["enabled"]:
-            # pts, out = grader.check_ec(cfg["extra_credit"]["args"])
-            # score += cfg["grading"]["extra_credit"]
-            # print(out)
-
-
-        # pts, out = grader.check_headers(cfg["grading"]["headers"])
-        # score -= pts
-        # print(out)
-
-        # pts, out = grader.check_func(cfg["grading"]["methods"])
-        # score -= pts
-        # print(out)
-
-    if args.report:
-        # Compatibility path for existing scripts. New invocations should use
-        # `python3 main.py report <milestone>` instead.
-        _run_report(milestone, cfg)
-        # xxx we always build. keep track of what's already built to not build
-        # again.
-
-
-
-        
-    return 0
+    if not command_arguments and sys.stdin.isatty() and sys.stdout.isatty():
+        return _run_legacy_workflow(_select_legacy_arguments(), interactive=True)
+    return _run_legacy_workflow(command_arguments)
 
 
 if __name__ == "__main__":

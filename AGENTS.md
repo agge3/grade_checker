@@ -67,6 +67,33 @@ and milestone configuration files under `milestones/`.
 - Keep scoring separate from report formatting.
 - Make report paths consistent with the repository input layout.
 
+## CLI interaction and output policy
+
+- Every user-facing command, including legacy commands and command aliases,
+  must have an interactive equivalent. Interactive mode must be usable from a
+  terminal without requiring the user to preassemble every required argument;
+  it should collect the same choices represented by the command-line options.
+- Interactive and non-interactive execution must share the same underlying
+  command behavior so that the two forms remain equivalent. Keep interactive
+  prompts out of non-interactive or redirected runs unless the command
+  explicitly documents a deterministic fallback.
+- After a successful interactive command completes, print a complete,
+  copyable CLI equivalent that includes the selected values and all relevant
+  non-default options. Build this command from argument tokens and shell-quote
+  user- or configuration-derived values; do not reconstruct it with unsafe
+  string interpolation. Do not print a misleading equivalent after
+  cancellation or failure.
+- Use color in human-facing command output whenever the destination supports
+  it. Detect terminal capability and respect `NO_COLOR` or an equivalent
+  opt-out; never emit ANSI escape sequences into redirected output,
+  machine-readable files, reports, or logs. Use consistent colors for shared
+  meanings such as success, informational output, warnings, errors, paths,
+  and headings.
+- Keep command results, interactive prompts, CLI-equivalent output, and
+  machine-readable report data separate. Add tests covering interactive
+  selection, equivalent-command reconstruction, TTY and non-TTY output, and
+  color opt-out behavior whenever a command is added or changed.
+
 ## Versioning and changelog workflow
 
 - Treat `VERSION` as the single source of truth for the current application

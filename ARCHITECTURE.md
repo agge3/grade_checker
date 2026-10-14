@@ -39,9 +39,17 @@ main.py
 
 ## Command flow
 
-The required command-line argument identifies a milestone configuration. For
-example, `milestone2-hugh` is converted to `milestone2` for grading paths, and
-`config.load_config("milestone2-hugh")` loads
+All user-facing commands are available in two equivalent forms. Interactive
+invocations collect omitted values through terminal prompts and print a
+shell-quoted equivalent command after successful completion. Fully specified
+invocations use the same command handlers without prompts. The no-argument
+entry point provides the interactive form of the legacy milestone workflow.
+Human-facing terminal messages use shared TTY-aware colors; redirected output,
+reports, and logs remain free of ANSI escape sequences.
+
+The scripted legacy workflow's required command-line argument identifies a
+milestone configuration. For example, `milestone2-hugh` is converted to
+`milestone2` for grading paths, and `config.load_config("milestone2-hugh")` loads
 `milestones/_milestone2-hugh.json`.
 
 The interactive `create-workspace` command initializes an empty grading
@@ -168,7 +176,8 @@ The supported flags are independent and may be combined:
    instructor files, builds and runs submissions, parses milestone-specific
    output, performs source checks, and writes one text report per repository.
 
-The explicit workspace reporting command also accepts `--code-analyzer`. It
+The explicit workspace reporting command accepts `--code-analyzer` or the
+explicit opt-out `--skip-code-analyzer`. It
 compiles and runs the unchanged instructor `CodeAnalyzer.cpp` from a temporary
 staging directory, supplying its hard-coded JSON filename with a temporary
 source-only `inputRoot` containing one directory per student. The source index

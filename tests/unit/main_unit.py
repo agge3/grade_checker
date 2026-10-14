@@ -6,10 +6,45 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import json
+from contextlib import redirect_stdout
+from io import StringIO
 
 import main
 from core.report_index import ReportIndexResult
 from core.teacher_importer import TeacherImporter
+
+
+class CommandOutputPolicyTests(unittest.TestCase):
+    """Verify shared command reconstruction and terminal color behavior."""
+
+    def test_equivalent_command_shell_quotes_values(self) -> None:
+        """Ensure interactive command output remains safe to paste in a shell."""
+        output = StringIO()
+        with redirect_stdout(output):
+            main._print_equivalent_command([
+                "python3", "main.py", "report", "--workspace", "workspace with spaces",
+            ])
+        self.assertEqual(
+            output.getvalue().strip(),
+            "Equivalent command: python3 main.py report --workspace 'workspace with spaces'",
+        )
+
+    def test_colorization_respects_no_color(self) -> None:
+        """Ensure terminal color can be disabled without changing text content."""
+        with patch("main.sys.stdout.isatty", return_value=True):
+            with patch.dict(os.environ, {"NO_COLOR": "1"}):
+                self.assertEqual(main._colorize("warning", "yellow"), "warning")
+
+    def test_main_without_arguments_uses_interactive_legacy_workflow(self) -> None:
+        """Ensure the legacy workflow has a no-argument interactive entry point."""
+        with patch("main.sys.stdin.isatty", return_value=True), \
+                patch("main.sys.stdout.isatty", return_value=True), \
+                patch("builtins.input", side_effect=["milestone2-hugh", "fetch"]), \
+                patch("main._run_legacy_workflow", return_value=0) as run_workflow:
+            self.assertEqual(main.main([]), 0)
+        run_workflow.assert_called_once_with(
+            ["milestone2-hugh", "--fetch"], interactive=True
+        )
 
 
 class CreateWorkspaceTests(unittest.TestCase):
@@ -179,6 +214,12 @@ class TeacherImportTests(unittest.TestCase):
 
 class WorkspaceReportTests(unittest.TestCase):
     """Verify reporting prepares isolated teacher-template build workspaces."""
+
+    @patch("builtins.input", return_value="")
+    def test_import_all_selection_omits_explicit_submission_options(self, input_mock) -> None:
+        """Ensure choosing all submissions is represented without a filter."""
+        self.assertIsNone(main._select_import_submissions(["student_1"], None))
+        input_mock.assert_called_once_with("Import all submissions? [Y/n]: ")
 
     def test_submission_import_can_select_one_archive_group(self) -> None:
         """Ensure an explicit selection excludes other archive submissions."""
