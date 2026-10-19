@@ -57,6 +57,50 @@ class SimilarityAnalyzerTests(unittest.TestCase):
                 )
             self.assertFalse(index.exists())
 
+    def test_temporary_source_index_overlays_matching_submission_names(self) -> None:
+        """Use later workspace source files for resubmissions and keep additions."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original_students = root / "original" / "students"
+            resubmission_students = root / "resubmissions" / "students"
+
+            original_alice = original_students / "alice_101" / "src-files"
+            original_bob = original_students / "bob_102" / "src-files"
+            updated_alice = resubmission_students / "alice_101" / "src-files"
+            new_cara = resubmission_students / "cara_103" / "src-files"
+            for source_root in (original_alice, original_bob, updated_alice, new_cara):
+                source_root.mkdir(parents=True)
+            (original_alice / "submission.cpp").write_text(
+                "int original_alice;", encoding="utf-8"
+            )
+            (original_bob / "submission.cpp").write_text(
+                "int original_bob;", encoding="utf-8"
+            )
+            (updated_alice / "submission.cpp").write_text(
+                "int updated_alice;", encoding="utf-8"
+            )
+            (new_cara / "submission.cpp").write_text(
+                "int new_cara;", encoding="utf-8"
+            )
+
+            with temporary_source_index([original_students, resubmission_students]) as index:
+                self.assertEqual(
+                    sorted(path.name for path in index.iterdir()),
+                    ["alice_101", "bob_102", "cara_103"],
+                )
+                self.assertEqual(
+                    (index / "alice_101" / "submission.cpp").read_text(
+                        encoding="utf-8"
+                    ),
+                    "int updated_alice;",
+                )
+                self.assertEqual(
+                    (index / "bob_102" / "submission.cpp").read_text(
+                        encoding="utf-8"
+                    ),
+                    "int original_bob;",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

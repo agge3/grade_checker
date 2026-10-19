@@ -412,8 +412,25 @@ python3 main.py analyze-similarity \
   --code-analyzer /path/to/CodeAnalyzer
 ```
 
-The standalone command writes `similarity-report.txt` at the workspace root and discovers
-the repository's default `CodeAnalyzer.cpp` when `--code-analyzer` is omitted.
+The standalone command writes `similarity-report.txt` at the primary workspace
+root and discovers the repository's default `CodeAnalyzer.cpp` when
+`--code-analyzer` is omitted. To combine an original-submission workspace with
+resubmissions or additional submissions, repeat `--overlay-workspace`; later
+overlays replace matching normalized submission identifiers and add new ones:
+
+```bash
+python3 main.py analyze-similarity \
+  --workspace grading-workspaces/originals \
+  --overlay-workspace grading-workspaces/resubmissions \
+  --code-analyzer /path/to/CodeAnalyzer
+```
+
+The report records the workspaces in precedence order. The same
+`--overlay-workspace` option is available on `report`; it changes only the
+similarity-analysis input, while per-submission grading reports remain scoped
+to the primary workspace. In the interactive workflow, available sibling
+workspaces are selected with an arrow-key multi-select; a custom path can also
+be entered.
 
 Each submission report directory includes a guided `notes.md` for TA-written
 observations. Its title identifies the mapped student name and milestone when

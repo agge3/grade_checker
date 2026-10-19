@@ -352,6 +352,25 @@ an execution/staging arrangement that satisfies that interface or a documented
 TA-operated invocation. This is an implementation integration issue, not a
 reason to alter the instructor-provided package.
 
+Related workspaces can be analyzed as one cohort. The primary workspace is
+the original-submission set, and each repeated `--overlay-workspace` is applied
+in order. A matching normalized submission directory from a later workspace
+replaces the earlier source, while submission directories that exist in only
+one workspace remain in the temporary analyzer input. The combined report is
+written to the primary workspace and records this precedence order. For
+example:
+
+```bash
+python3 main.py analyze-similarity \
+  --workspace grading-workspaces/originals \
+  --overlay-workspace grading-workspaces/resubmissions
+```
+
+The option is also accepted by `report`; it affects only cohort similarity
+analysis, not which workspace submissions receive grading reports. When the
+command is interactive, available sibling workspaces are selected with an
+arrow-key multi-select, with a custom path available as an additional choice.
+
 When practical, the grader should compare a submission with the original
 student template to identify missing, extra, and modified files. Byte-level
 differences should not automatically be treated as meaningful when line

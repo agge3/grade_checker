@@ -68,11 +68,21 @@ class WorkspaceReporter:
     :param workspace: Initialized grading workspace containing submissions and
         an optional imported teacher template.
     :param runtime_timeout: Maximum seconds allowed for one student program.
+    :param similarity_workspaces: Optional additional workspaces whose
+        submissions overlay this workspace for similarity analysis only.
     """
 
-    def __init__(self, workspace: str | Path, runtime_timeout: int = 30) -> None:
+    def __init__(
+        self,
+        workspace: str | Path,
+        runtime_timeout: int = 30,
+        similarity_workspaces: Sequence[str | Path] = (),
+    ) -> None:
         self.workspace = Path(workspace).expanduser()
         self.runtime_timeout = runtime_timeout
+        self.similarity_workspaces = tuple(
+            Path(path).expanduser() for path in similarity_workspaces
+        )
         self.rule_configuration = "workspace metadata"
         self.code_analyzer_path: Path | None = None
         self.disable_code_analyzer = False
@@ -1566,10 +1576,19 @@ class WorkspaceReporter:
         else:
             try:
                 analyzer = SimilarityAnalyzer(self.code_analyzer_path)
-                with temporary_source_index(students_root) as source_index:
+                source_roots = [
+                    students_root,
+                    *(workspace / "students" for workspace in self.similarity_workspaces),
+                ]
+                workspace_lines = "\n".join(
+                    f"  {root.parent}" for root in source_roots
+                )
+                with temporary_source_index(source_roots) as source_index:
                     content = (
                         "Similarity report\n=================\n"
                         f"Ran at: {run_time}\nStatus: complete\n"
+                        "Input workspaces (low to high precedence):\n"
+                        f"{workspace_lines}\n\n"
                         + analyzer.run(source_index, path)
                     )
             except (FileNotFoundError, RuntimeError, ValueError) as error:

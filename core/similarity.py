@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 
 
@@ -16,29 +16,52 @@ SOURCE_EXTENSIONS = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"}
 
 
 @contextmanager
-def temporary_source_index(students_root: Path) -> Iterator[Path]:
+def temporary_source_index(
+    students_roots: Path | Iterable[str | Path],
+) -> Iterator[Path]:
     """Create a temporary CodeAnalyzer input containing source files only.
 
-    :param students_root: Workspace directory containing one student directory
-        per submission. Each student directory may contain reports and metadata,
-        but its ``src-files`` child is the only input copied into the index.
+    :param students_roots: One or more ``students`` directories containing one
+        student directory per submission. Roots are applied from left to right;
+        a later root replaces a submission with the same directory name and
+        contributes any new submission names.
     :return: Context manager yielding a directory whose children are named
         student identifiers and contain only C/C++ source and header files.
-    :raises FileNotFoundError: If the students directory does not exist.
+    :raises FileNotFoundError: If a students directory does not exist.
     :raises NotADirectoryError: If a student ``src-files`` path is not a directory.
     """
-    students_root = Path(students_root)
-    if not students_root.is_dir():
-        raise FileNotFoundError(f"Students directory '{students_root}' was not found.")
+    if isinstance(students_roots, (str, Path)):
+        roots = [Path(students_roots)]
+    else:
+        roots = [Path(root) for root in students_roots]
+    if not roots:
+        raise ValueError("At least one students directory is required.")
+
+    selected_sources: dict[str, Path | None] = {}
+    for students_root in roots:
+        if not students_root.is_dir():
+            raise FileNotFoundError(
+                f"Students directory '{students_root}' was not found."
+            )
+        for student_root in sorted(
+            path for path in students_root.iterdir() if path.is_dir()
+        ):
+            source_root = student_root / "src-files"
+            if source_root.exists() and not source_root.is_dir():
+                raise NotADirectoryError(
+                    f"Student source path '{source_root}' is not a directory."
+                )
+            selected_sources[student_root.name] = (
+                source_root if source_root.exists() else None
+            )
+
     with tempfile.TemporaryDirectory(prefix="grade-checker-similarity-") as temporary:
         index_root = Path(temporary)
-        for student_root in sorted(path for path in students_root.iterdir() if path.is_dir()):
-            source_root = student_root / "src-files"
-            if not source_root.exists():
+        for identifier, source_root in sorted(selected_sources.items()):
+            target_root = index_root / identifier
+            target_root.mkdir(parents=True, exist_ok=True)
+            if source_root is None:
                 continue
-            if not source_root.is_dir():
-                raise NotADirectoryError(f"Student source path '{source_root}' is not a directory.")
-            target_root = index_root / student_root.name
             for source in sorted(source_root.rglob("*")):
                 if (
                     source.is_symlink()
@@ -50,7 +73,6 @@ def temporary_source_index(students_root: Path) -> Iterator[Path]:
                 target = target_root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
-            target_root.mkdir(parents=True, exist_ok=True)
         yield index_root
 
 

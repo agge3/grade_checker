@@ -180,6 +180,17 @@ write to upgraded workspaces because they do not maintain the new state location
 The [four-operation example](docs/examples/RUN_HISTORY_SCENARIO.md) is exercised
 through real CLI handlers in `tests/unit/run_history_unit.py`.
 
+Similarity analysis can combine related workspaces without copying or
+modifying either one. `main.py analyze-similarity --workspace BASE
+--overlay-workspace UPDATE` passes the primary workspace's `students/` area and
+each overlay's `students/` area to `core.similarity.temporary_source_index()`.
+The index keeps one directory per normalized submission identifier; later
+roots replace matching identifiers and contribute new identifiers. The
+temporary index contains only supported C/C++ source files, and the resulting
+report is stored in the primary workspace. The `report` command uses the same
+overlay behavior for its cohort-level similarity report while keeping grading
+scope in the primary workspace.
+
 Each generated `students/<submission>/` directory contains the student's
 `src-files/`, metadata, report, logs, notes, and overrides.
 

@@ -22,6 +22,9 @@ maintainer must not move these entries into a numbered release or change
   reports, and standalone similarity analysis, including resolved settings,
   input hashes, archived evidence, and failure/partial-progress records.
 - Added a worked example and regression coverage for two import/report cycles.
+- Added overlay workspaces for combined similarity analysis, allowing later
+  resubmissions to replace matching normalized submissions while preserving
+  original-only and additional submissions.
 
 ### Changed
 

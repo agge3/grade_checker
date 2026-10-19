@@ -35,6 +35,46 @@ class CommandOutputPolicyTests(unittest.TestCase):
             with patch.dict(os.environ, {"NO_COLOR": "1"}):
                 self.assertEqual(main._colorize("warning", "yellow"), "warning")
 
+    def test_analyze_equivalent_command_includes_overlay_workspaces(self) -> None:
+        """Ensure resubmission overlays remain in the copyable command."""
+        output = StringIO()
+        with redirect_stdout(output):
+            main._print_analyze_command(
+                "original workspace",
+                ["resubmissions", "additional submissions"],
+                Path("CodeAnalyzer/CodeAnalyzer.cpp"),
+            )
+        self.assertEqual(
+            output.getvalue().strip(),
+            "Equivalent command: python3 main.py analyze-similarity "
+            "--workspace 'original workspace' --overlay-workspace resubmissions "
+            "--overlay-workspace 'additional submissions' "
+            "--code-analyzer CodeAnalyzer/CodeAnalyzer.cpp",
+        )
+
+    def test_analyze_parser_accepts_repeated_overlay_workspaces(self) -> None:
+        """Parse multiple overlay workspaces in their precedence order."""
+        args = main._analyze_parser().parse_args([
+            "--workspace", "original",
+            "--overlay-workspace", "resubmissions",
+            "--overlay-workspace", "additional",
+        ])
+        self.assertEqual(args.overlay_workspaces, ["resubmissions", "additional"])
+
+    @patch("main._existing_workspaces", return_value=[Path("resubmissions"), Path("additional")])
+    @patch("builtins.input", return_value="1,2")
+    def test_interactive_overlay_selection_preserves_precedence(
+        self, input_mock, existing_workspaces_mock
+    ) -> None:
+        """Collect comma-separated overlay workspaces in entered order."""
+        self.assertEqual(
+            main._select_overlay_workspaces_interactively("original"),
+            ["resubmissions", "additional"],
+        )
+        input_mock.assert_called_once_with(
+            "Overlay workspace numbers (blank for none): "
+        )
+
     def test_main_without_arguments_uses_interactive_legacy_workflow(self) -> None:
         """Ensure the legacy workflow has a no-argument interactive entry point."""
         with patch("main.sys.stdin.isatty", return_value=True), \

@@ -610,6 +610,147 @@ def _select_workspace_interactively() -> str:
     return selected
 
 
+def _select_overlay_workspaces_interactively(primary_workspace: str | Path) -> list[str]:
+    """Collect optional workspaces that should overlay a primary workspace.
+
+    :param primary_workspace: Workspace whose submissions have the lowest
+        precedence in the combined analysis.
+    :return: Entered overlay workspace paths in precedence order.
+    :raises ValueError: If a path is empty, duplicated, or names the primary
+        workspace.
+    """
+    primary = Path(primary_workspace).expanduser().resolve()
+    choices = [
+        path for path in _existing_workspaces()
+        if path.expanduser().resolve() != primary
+    ]
+    custom_label = "Enter a custom overlay workspace path"
+    selected: list[str] = []
+    if choices and sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            import questionary
+        except ImportError:
+            questionary = None
+        if questionary is not None:
+            selected_values = questionary.checkbox(
+                "Select overlay workspaces (space toggles; listed order sets precedence):",
+                choices=[
+                    *[questionary.Choice(str(path), value=str(path)) for path in choices],
+                    questionary.Choice(custom_label, value=custom_label),
+                ],
+            ).ask()
+            if selected_values is None:
+                raise ValueError("Overlay workspace selection was cancelled.")
+            selected = [str(value) for value in selected_values]
+        else:
+            selected = _select_overlay_workspaces_numbered(choices, custom_label)
+    elif choices:
+        selected = _select_overlay_workspaces_numbered(choices, custom_label)
+    else:
+        custom_value = _custom_overlay_workspace_path()
+        return [custom_value] if custom_value else []
+
+    if custom_label in selected:
+        selected.remove(custom_label)
+        custom_value = _custom_overlay_workspace_path()
+        if custom_value:
+            selected.append(custom_value)
+    return _validate_overlay_workspace_values(selected, primary)
+
+
+def _select_overlay_workspaces_numbered(
+    choices: list[Path], custom_label: str
+) -> list[str]:
+    """Select overlay workspaces using a numbered multi-selection fallback.
+
+    :param choices: Existing workspace paths that can be selected.
+    :param custom_label: Label representing the custom-path option.
+    :return: Selected workspace values in precedence order.
+    :raises ValueError: If the entered selection is invalid.
+    """
+    print("Select overlay workspaces (comma-separated numbers; listed order sets precedence):")
+    for index, choice in enumerate([*choices, custom_label], start=1):
+        print(f"  {index}. {choice}")
+    entered = input("Overlay workspace numbers (blank for none): ").strip()
+    if not entered:
+        return []
+    try:
+        indices = [int(value.strip()) - 1 for value in entered.split(",")]
+    except ValueError as error:
+        raise ValueError("Overlay workspace selections must be numbers.") from error
+    options = [*choices, custom_label]
+    if any(index < 0 or index >= len(options) for index in indices):
+        raise ValueError("Overlay workspace selection is out of range.")
+    return list(dict.fromkeys(str(options[index]) for index in indices))
+
+
+def _custom_overlay_workspace_path() -> str | None:
+    """Ask for an optional custom overlay workspace path.
+
+    :return: A cleaned custom path, or ``None`` when no path is entered.
+    :raises ValueError: If the custom-path prompt is cancelled.
+    """
+    try:
+        import questionary
+    except ImportError:
+        questionary = None
+    if questionary is not None and sys.stdin.isatty() and sys.stdout.isatty():
+        value = questionary.path("Custom overlay workspace path:").ask()
+        if value is None:
+            raise ValueError("Custom overlay workspace prompt was cancelled.")
+    else:
+        value = input("Custom overlay workspace path (blank for none): ").strip()
+    cleaned = _clean_entered_value(value)
+    return cleaned or None
+
+
+def _validate_overlay_workspace_values(
+    values: list[str], primary: Path
+) -> list[str]:
+    """Validate and de-duplicate selected overlay workspace paths.
+
+    :param values: Selected workspace paths in precedence order.
+    :param primary: Resolved primary workspace path.
+    :return: Cleaned overlay paths in their original order.
+    :raises ValueError: If a path is duplicated or names the primary workspace.
+    """
+    overlays: list[str] = []
+    seen: set[Path] = set()
+    for value in values:
+        cleaned = _clean_entered_value(value)
+        if not cleaned:
+            continue
+        path = Path(cleaned).expanduser()
+        resolved = path.resolve()
+        if resolved == primary:
+            raise ValueError("The primary workspace cannot also be an overlay.")
+        if resolved in seen:
+            raise ValueError(f"Overlay workspace '{path}' was selected more than once.")
+        seen.add(resolved)
+        overlays.append(cleaned)
+    return overlays
+
+
+def _validate_workspace_for_analysis(workspace: str | Path) -> tuple[Path, Path]:
+    """Validate a workspace and return its root and normalized submissions path.
+
+    :param workspace: Workspace directory to validate.
+    :return: The expanded workspace root and its ``students`` directory.
+    :raises FileNotFoundError: If the workspace or students directory is absent.
+    """
+    root = Path(workspace).expanduser()
+    if not (root / "workspace.json").is_file():
+        raise FileNotFoundError(
+            f"Workspace '{root}' is not initialized; run create-workspace first."
+        )
+    students_root = root / "students"
+    if not students_root.is_dir():
+        raise FileNotFoundError(
+            f"Workspace students directory '{students_root}' was not found."
+        )
+    return root, students_root
+
+
 def _existing_submissions(workspace: str | Path) -> list[str]:
     """Find normalized submission identifiers in a grading workspace.
 
@@ -1064,6 +1205,16 @@ def _report_parser() -> argparse.ArgumentParser:
         help="Initialized grading workspace directory; prompts if omitted",
     )
     parser.add_argument(
+        "--overlay-workspace",
+        action="append",
+        dest="overlay_workspaces",
+        default=[],
+        help=(
+            "Workspace whose submissions overlay the reporting workspace for "
+            "similarity analysis; may be repeated"
+        ),
+    )
+    parser.add_argument(
         "--submission",
         action="append",
         help="Report one or more normalized submission identifiers; repeat the option",
@@ -1095,10 +1246,42 @@ def _analyze_parser() -> argparse.ArgumentParser:
         help="Initialized grading workspace directory; prompts if omitted",
     )
     parser.add_argument(
+        "--overlay-workspace",
+        action="append",
+        dest="overlay_workspaces",
+        default=[],
+        help=(
+            "Workspace whose submissions overlay the primary workspace; may be "
+            "repeated, with later workspaces taking precedence"
+        ),
+    )
+    parser.add_argument(
         "--code-analyzer",
         help="CodeAnalyzer.cpp or its containing directory; discovers the default when omitted",
     )
     return parser
+
+
+def _print_analyze_command(
+    workspace: str,
+    overlay_workspaces: Sequence[str],
+    code_analyzer: str | Path | None,
+) -> None:
+    """Print the CLI form of a completed similarity-analysis operation.
+
+    :param workspace: Primary workspace used as the base submission set.
+    :param overlay_workspaces: Additional workspaces in low-to-high
+        precedence order.
+    :param code_analyzer: Selected CodeAnalyzer path, or ``None`` to use the
+        repository's default discovery behavior.
+    """
+    command = [
+        "python3", "main.py", "analyze-similarity",
+        "--workspace", workspace,
+    ]
+    _append_repeated_options(command, "--overlay-workspace", overlay_workspaces)
+    _append_option(command, "--code-analyzer", str(code_analyzer) if code_analyzer else None)
+    _print_equivalent_command(command)
 
 
 def analyze(arguments: Sequence[str]) -> int:
@@ -1112,20 +1295,28 @@ def analyze(arguments: Sequence[str]) -> int:
     """
     args = _analyze_parser().parse_args(list(arguments))
     interactive = not args.workspace
-    workspace = Path(
+    workspace_value = (
         _clean_entered_value(args.workspace)
         if args.workspace
         else _select_workspace_interactively()
-    ).expanduser()
-    if not (workspace / "workspace.json").is_file():
-        raise FileNotFoundError(
-            f"Workspace '{workspace}' is not initialized; run create-workspace first."
+    )
+    overlay_values = list(args.overlay_workspaces)
+    if interactive and not overlay_values:
+        overlay_values = _select_overlay_workspaces_interactively(workspace_value)
+    workspace, students_root = _validate_workspace_for_analysis(workspace_value)
+    overlay_roots: list[Path] = []
+    seen_workspaces = {workspace.resolve()}
+    for overlay_value in overlay_values:
+        overlay_workspace, overlay_students = _validate_workspace_for_analysis(
+            overlay_value
         )
-    students_root = workspace / "students"
-    if not students_root.is_dir():
-        raise FileNotFoundError(
-            f"Workspace students directory '{students_root}' was not found."
-        )
+        resolved_overlay = overlay_workspace.resolve()
+        if resolved_overlay in seen_workspaces:
+            raise ValueError(
+                f"Workspace '{overlay_workspace}' was supplied more than once."
+            )
+        seen_workspaces.add(resolved_overlay)
+        overlay_roots.append(overlay_students)
     analyzer_path = (
         Path(args.code_analyzer).expanduser()
         if args.code_analyzer
@@ -1137,6 +1328,7 @@ def analyze(arguments: Sequence[str]) -> int:
         )
     output_path = workspace / "similarity-report.txt"
     analyzer = SimilarityAnalyzer(analyzer_path)
+    source_roots = [students_root, *overlay_roots]
     with record_run(workspace, "analyze-similarity", {
         "code_analyzer": str(analyzer_path.resolve()),
     }) as run:
@@ -1144,9 +1336,19 @@ def analyze(arguments: Sequence[str]) -> int:
             path for path in students_root.glob("*/src-files/**/*")
             if path.is_file()
         ))
-        with temporary_source_index(students_root) as source_index:
+        with temporary_source_index(source_roots) as source_index:
             identifiers = sorted(path.name for path in source_index.iterdir() if path.is_dir())
-            analyzer.run(source_index, output_path)
+            analyzer_output = analyzer.run(source_index, output_path)
+        workspace_lines = "\n".join(
+            f"  {root.parent}" for root in source_roots
+        )
+        output_path.write_text(
+            "Similarity report\n=================\n"
+            "Input workspaces (low to high precedence):\n"
+            f"{workspace_lines}\n\n"
+            f"{analyzer_output}",
+            encoding="utf-8",
+        )
         run.manifest["submissions"] = identifiers
         run.archive(output_path, "similarity-report.txt")
     print(
@@ -1154,12 +1356,9 @@ def analyze(arguments: Sequence[str]) -> int:
         f"{_display_workspace_path(workspace, output_path)}"
     )
     if interactive:
-        command = [
-            "python3", "main.py", "analyze-similarity",
-            "--workspace", str(workspace),
-        ]
-        _append_option(command, "--code-analyzer", args.code_analyzer)
-        _print_equivalent_command(command)
+        _print_analyze_command(
+            str(workspace), overlay_values, args.code_analyzer
+        )
     return 0
 
 
@@ -1608,6 +1807,7 @@ def _print_report_command(
     submission: Sequence[str] | None,
     code_analyzer: str | Path | None,
     skip_code_analyzer: bool = False,
+    overlay_workspaces: Sequence[str] = (),
 ) -> None:
     """Print the CLI form of a completed workspace-report operation.
 
@@ -1616,11 +1816,14 @@ def _print_report_command(
     :param code_analyzer: Selected CodeAnalyzer path, or ``None`` to use the
         command's default discovery behavior.
     :param skip_code_analyzer: Whether similarity analysis was disabled.
+    :param overlay_workspaces: Additional workspaces in low-to-high
+        similarity-analysis precedence order.
     """
     command = [
         "python3", "main.py", "report", "--workspace", workspace,
     ]
     _append_repeated_options(command, "--submission", list(submission or []))
+    _append_repeated_options(command, "--overlay-workspace", overlay_workspaces)
     if skip_code_analyzer:
         command.append("--skip-code-analyzer")
     else:
@@ -1645,10 +1848,17 @@ def report(arguments: Sequence[str]) -> int:
         if args.workspace
         else _select_workspace_interactively()
     )
+    overlay_workspaces = list(args.overlay_workspaces)
+    if interactive_workspace and not overlay_workspaces:
+        overlay_workspaces = _select_overlay_workspaces_interactively(workspace)
+    for overlay_workspace in overlay_workspaces:
+        _validate_workspace_for_analysis(overlay_workspace)
     submission = args.submission
     if submission is None and interactive_workspace:
         submission = _select_submission_interactively(workspace)
-    reporter = WorkspaceReporter(workspace)
+    reporter = WorkspaceReporter(
+        workspace, similarity_workspaces=overlay_workspaces
+    )
     if args.skip_code_analyzer:
         reporter.disable_code_analyzer = True
     elif args.code_analyzer:
@@ -1663,7 +1873,7 @@ def report(arguments: Sequence[str]) -> int:
     if interactive:
         _print_report_command(
             str(workspace), submission, reporter.code_analyzer_path,
-            reporter.disable_code_analyzer,
+            reporter.disable_code_analyzer, overlay_workspaces,
         )
     return 0
 
