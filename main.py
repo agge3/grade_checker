@@ -1331,9 +1331,10 @@ def analyze(arguments: Sequence[str]) -> int:
     source_roots = [students_root, *overlay_roots]
     with record_run(workspace, "analyze-similarity", {
         "code_analyzer": str(analyzer_path.resolve()),
+        "overlay_workspaces": [str(root.parent.resolve()) for root in overlay_roots],
     }) as run:
         run.record_inputs(sorted(
-            path for path in students_root.glob("*/src-files/**/*")
+            path for root in source_roots for path in root.glob("*/src-files/**/*")
             if path.is_file()
         ))
         with temporary_source_index(source_roots) as source_index:

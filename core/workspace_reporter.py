@@ -111,6 +111,7 @@ class WorkspaceReporter:
             "selected_submissions": selected,
             "runtime_timeout": self.runtime_timeout,
             "skip_code_analyzer": self.disable_code_analyzer,
+            "overlay_workspaces": [str(path.resolve()) for path in self.similarity_workspaces],
         }) as run:
             return self._report(selected, run)
 

@@ -278,6 +278,7 @@ class RunHistoryTests(unittest.TestCase):
                     with redirect_stdout(output), patch.object(output, "isatty", return_value=True), \
                             patch.dict(os.environ, environment, clear=True), \
                             patch("main._select_workspace_interactively", return_value=str(workspace)), \
+                            patch("main._select_overlay_workspaces_interactively", return_value=[]), \
                             patch("main._select_submission_interactively", return_value=None), \
                             patch("main._select_code_analyzer_interactively", return_value=None):
                         self.assertEqual(main.main(["report"]), 0)
@@ -306,6 +307,7 @@ class RunHistoryTests(unittest.TestCase):
             output = StringIO()
             with redirect_stdout(output), \
                     patch("main._select_workspace_interactively", return_value=str(workspace)), \
+                    patch("main._select_overlay_workspaces_interactively", return_value=[]), \
                     patch("main._select_submission_interactively", return_value=["missing"]):
                 with self.assertRaises(ValueError):
                     main.main(["report", "--skip-code-analyzer"])
