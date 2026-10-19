@@ -18,12 +18,25 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+- Added shared workspace run history for student imports, teacher imports,
+  reports, and standalone similarity analysis, including resolved settings,
+  input hashes, archived evidence, and failure/partial-progress records.
+- Added a worked example and regression coverage for two import/report cycles.
 
 ### Changed
 
+- Workspace schema version 3 stores each operation in its own run directory
+  and moves cumulative reporting state to `report-state.json`, preserving
+  existing history and using the legacy state on the first new report.
 
 ### Fixed
 
+- Report history now rejects malformed cumulative state instead of silently
+  discarding prior results.
+- Teacher archives already stored in the workspace's `raw/` directory can be
+  imported without attempting to copy the file onto itself.
+- Reporting honors an explicit similarity-analysis skip even when the workspace
+  has a configured analyzer, keeping recorded options consistent with execution.
 
 ### Deprecated
 

@@ -2,8 +2,7 @@
 
 ## Versioning and changelogs
 
-The current application version is stored in [`VERSION`](VERSION); the current
-development line is v2.2. User-facing changes are tracked in
+The current application version is stored in [`VERSION`](VERSION). User-facing changes are tracked in
 [`CHANGELOG.md`](CHANGELOG.md) under `Unreleased` while development continues.
 
 The AI maintainer is expected to update the `Unreleased` changelog as part of
@@ -236,13 +235,58 @@ each `students/<submission>/` directory. The summary is written to
 `report-summary.md` at the workspace root and contains submission,
 build, and runtime statuses plus method and required-file counts. For scripted
 runs, provide the workspace directly. Each reporting command also writes a
-submission-only snapshot under `runs/`; `runs/summary-state.json` keeps the
-latest known row for every submission.
+submission-only snapshot under `runs/<timestamp>-report/summary.md`;
+`report-state.json` keeps the latest known row for every submission.
 
 Generated Markdown summaries use relative links: each student name links to
 that student's `students/<submission>/` directory, and the cumulative summary's
 run history links to the corresponding snapshot under `runs/`. This keeps the
 links working when the workspace is moved.
+
+### Workspace run history
+
+Open `runs/index.md` for the chronological history of student imports, teacher
+imports, reports, and standalone similarity analysis. Each operation creates
+`runs/<timestamp>-<command>/` with:
+
+- `run.json`: application version, resolved options, start/end timestamps with
+  UTC offsets, outcome, completed submission identifiers, input SHA-256 hashes,
+  warnings, errors, and an inventory of archived artifacts.
+- `summary.md`: the result of that invocation, with links to its metadata and
+  archived artifacts.
+- Command-specific evidence: submission metadata for imports; reports, build
+  and runtime logs, submission metadata, and similarity output for reports;
+  teacher metadata or standalone similarity output for their respective commands.
+
+The workspace-root `import-summary.md` describes the latest import, while
+`report-summary.md` remains cumulative across reporting runs. These current views
+can change; completed run artifacts are retained. A `completed` operation can
+still contain failed builds, skipped checks, or import warnings. Exceptions
+record a `failed` operation with the submissions completed before the error;
+keyboard interruption records `cancelled`. A forcibly terminated process may
+leave a `running` record. Prompt cancellation and validation errors before an
+operation starts do not create a record. Help and index-generation commands are
+not recorded, nor is the legacy repository-grading workflow.
+
+Workspace schema version 3 introduces this layout. Existing workspaces are
+upgraded when a recorded operation starts. On the first new report,
+`runs/summary-state.json` is used if `report-state.json` does not exist; new state
+is written only to `report-state.json`. Old state and flat Markdown snapshots
+remain in place, and their history links are retained. Older application versions
+do not maintain the new history/state layout; continue using the updated grader
+after a workspace is upgraded.
+
+History preserves results and input identities, not full input backups or an
+automatic replay mechanism. Summary-table links still open current student
+directories; use **Archived artifacts** for the historical report and logs.
+Raw archives with the same filename can still be replaced by later imports.
+Keep the original inputs if exact replay is required. Operations within one
+workspace should run sequentially; concurrent updates to current state are not
+supported.
+
+See [the two-import, two-report example](docs/examples/RUN_HISTORY_SCENARIO.md).
+
+### Submission report contents
 
 Each `students/<submission>/` directory contains `src-files/`, metadata,
 reports, logs, notes, and overrides for that student.

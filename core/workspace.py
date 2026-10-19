@@ -14,6 +14,8 @@ WORKSPACE_DIRECTORIES = (
     "references",
 )
 
+WORKSPACE_VERSION = 3
+
 
 @dataclass(frozen=True)
 class Workspace:
@@ -64,7 +66,7 @@ def create_workspace(
             )
 
     metadata = {
-        "workspace_version": 2,
+        "workspace_version": WORKSPACE_VERSION,
         "milestone": milestone,
         "milestone_configuration": str(configuration_path)
         if configuration_path is not None

@@ -24,6 +24,7 @@ from core.workspace import Workspace, create_workspace as initialize_workspace
 from core.submission_importer import ImportResult, SubmissionImporter
 from core.teacher_importer import TeacherImportResult, TeacherImporter
 from core.workspace_reporter import WorkspaceReportResult, WorkspaceReporter
+from core.run_history import record_run
 from core.submission_names import (
     SUBMISSION_NAMES_FILENAME,
     format_submission_label,
@@ -1136,8 +1137,18 @@ def analyze(arguments: Sequence[str]) -> int:
         )
     output_path = workspace / "similarity-report.txt"
     analyzer = SimilarityAnalyzer(analyzer_path)
-    with temporary_source_index(students_root) as source_index:
-        analyzer.run(source_index, output_path)
+    with record_run(workspace, "analyze-similarity", {
+        "code_analyzer": str(analyzer_path.resolve()),
+    }) as run:
+        run.record_inputs(sorted(
+            path for path in students_root.glob("*/src-files/**/*")
+            if path.is_file()
+        ))
+        with temporary_source_index(students_root) as source_index:
+            identifiers = sorted(path.name for path in source_index.iterdir() if path.is_dir())
+            analyzer.run(source_index, output_path)
+        run.manifest["submissions"] = identifiers
+        run.archive(output_path, "similarity-report.txt")
     print(
         f"{_colorize('Similarity report:', 'green')} "
         f"{_display_workspace_path(workspace, output_path)}"

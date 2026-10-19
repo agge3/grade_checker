@@ -23,6 +23,7 @@ main.py
   +-- core.submission_importer -- preserves student-canvas-submissions and normalizes
                                    submissions into isolated workspaces
   +-- core.markdown ------------ builds portable relative links for Markdown output
+  +-- core.run_history --------- records operation outcomes and archives results
   +-- core.teacher_importer ---- preserves the teacher ZIP and extracts the
                                   selected template and grading references
   |
@@ -111,7 +112,8 @@ workspace at report time, overlays student files on the teacher template, and
 writes per-submission reports directly under `students/{identifier}/`. The
 cumulative Markdown workspace summary is written to `report-summary.md` at the
 workspace root. Each invocation also writes a Markdown snapshot containing
-only the submissions processed by that invocation under `runs/`. The
+only the submissions processed by that invocation at
+`runs/<timestamp>-report/summary.md`. The
 report command can process all submissions or one or more normalized submission
 identifiers. Each
 submission report retains the legacy report sections (file headers, configured
@@ -125,6 +127,58 @@ The generated Markdown summaries use links relative to the document that
 contains them. Submission names link to their `students/{identifier}/`
 directories, and run-history entries link to their Markdown snapshots under
 `runs/`; therefore moving the workspace preserves those links.
+
+### Shared operation history
+
+`core.run_history.record_run()` owns the lifecycle shared by
+`SubmissionImporter.import_submissions()`,
+`TeacherImporter.import_teacher_archive()`, `WorkspaceReporter.report()`, and
+the standalone `analyze-similarity` handler. Recording in the import/report
+backends keeps interactive invocations, CLI aliases, and Python calls equivalent.
+The reporter's embedded similarity check belongs to its report run and does not
+create a second history entry. Help, symlink-index commands, and the legacy
+repository workflow are outside this history.
+
+Each run receives an exclusively created timestamp/command directory. The
+version-1 `run.json` schema contains `schema_version`, `run_id`, `command`,
+`application_version` (read from `VERSION`), `started_at`, `finished_at`, `status`,
+`options`, `submissions`, `inputs`, `artifacts`, `warnings`, and `error`.
+`options` stores resolved command settings; `submissions` lists completed work,
+while requested selection remains in `options`. Input records contain `path`
+and `sha256`; in-workspace paths are relative to the workspace, external paths
+are absolute. Artifact paths are relative to the run directory. Imports hash
+their source ZIP; reports hash workspace/configuration files, teacher references,
+and the metadata/source files of processed students. Standalone analysis hashes
+source files from its input workspaces. These identities do not constitute full
+input backups or a complete reproducibility manifest.
+
+Runs start as `running` and finish as `completed`, `failed`, or `cancelled`.
+An operation can complete with failed grading checks. Completed submissions and
+their artifacts are saved incrementally, so exceptions preserve partial progress;
+an in-progress student's partial files may remain only in the current workspace.
+A hard process termination can leave a `running` record. Metadata and the
+derived `runs/index.md` use temporary files and replacement to avoid truncated
+JSON/index writes; operations within a workspace must still run sequentially.
+Malformed history records produce warnings instead of disappearing silently.
+
+History summaries are rendered at their own destination to keep relative links
+correct. Archived metadata, reports, and logs are copied before a later invocation
+can replace their current versions, and are linked from the run summary. The
+root import summary represents the latest import; the root report summary
+aggregates the latest known result per student and lists only reporting runs.
+`runs/index.md` lists all recorded operation types and older flat report snapshots.
+
+Workspace schema version 3 adds the shared run directories and moves mutable
+report aggregation state to `report-state.json` at the workspace root. New
+workspaces use version 3; recorded operations upgrade older workspace metadata
+in place while preserving other settings. Reporting reads the legacy
+`runs/summary-state.json` only when the new state file is absent, then writes the
+new location. Legacy files and links are preserved. Corrupt aggregation state
+raises an error to avoid losing prior results. Older grader versions should not
+write to upgraded workspaces because they do not maintain the new state location.
+
+The [four-operation example](docs/examples/RUN_HISTORY_SCENARIO.md) is exercised
+through real CLI handlers in `tests/unit/run_history_unit.py`.
 
 Each generated `students/<submission>/` directory contains the student's
 `src-files/`, metadata, report, logs, notes, and overrides.

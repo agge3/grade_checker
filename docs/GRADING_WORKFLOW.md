@@ -308,10 +308,25 @@ workspace/
       template and grader files
       student file overlaid on the template
       build/
-  summary.md
+  import-summary.md
+  report-summary.md
+  report-state.json
   similarity-report.txt
   runs/
-    2026-09-13-120001-selected.md
+    index.md
+    <timestamp>-import-student-canvas-submissions/
+      run.json
+      summary.md
+      students/<identifier>/submission_metadata.json
+    <timestamp>-report/
+      run.json
+      summary.md
+      similarity-report.txt
+      students/<identifier>/
+        report.txt
+        build-output.log
+        runtime-output.log
+        submission_metadata.json
 ```
 
 `workspace/students/` is the normalized student record area. The reporter
@@ -410,13 +425,22 @@ files should be stored with that submission's results and identified clearly
 in the report. The report should remain quick to scan for manual spreadsheet
 grading while retaining enough evidence for unusual cases.
 
-The workspace uses `reports/` as the output root. Each submission has its own
-directory containing `report.txt`, `build-output.log`, and
-`runtime-output.log`. The cohort-level `similarity-report.txt` is stored
-directly under `reports/` because it compares submissions with one another.
-The cumulative `summary.md` retains the latest known row for every submission;
-each Markdown file under `reports/runs/` contains only the submissions
-processed by that reporting invocation.
+Each `students/<identifier>/` directory contains the current `report.txt`,
+`build-output.log`, and `runtime-output.log`. The cohort-level
+`similarity-report.txt` is stored at the workspace root. The cumulative
+`report-summary.md` retains the latest known row for every submission, backed
+by `report-state.json`; `import-summary.md` describes the latest import.
+
+Student imports, teacher imports, reports, and standalone similarity analyses
+each create a history directory under `runs/`, indexed by `runs/index.md`.
+Each directory contains `run.json`, a `summary.md` for that invocation, and
+archived evidence. Report runs preserve the processed submissions' reports and
+logs; import runs preserve their metadata and warnings. Failures retain their
+error and completed work. A completed command does not imply passing grades.
+Summary-table links open current student directories; the archived-artifact links
+open the historical evidence. Input hashes identify what was used but do not
+preserve every input needed to replay grading. See the
+[two-import, two-report scenario](examples/RUN_HISTORY_SCENARIO.md).
 
 Each report should include the rule/configuration version used for grading and
 the time the grading run occurred. Rule files should document their version

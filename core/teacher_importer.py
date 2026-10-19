@@ -8,6 +8,8 @@ from pathlib import Path, PurePosixPath
 import shutil
 from zipfile import BadZipFile, ZipFile
 
+from core.run_history import RunRecord, record_run
+
 
 @dataclass(frozen=True)
 class TeacherImportResult:
@@ -55,10 +57,28 @@ class TeacherImporter:
             raise FileNotFoundError(
                 f"Workspace '{self.output_root}' is not initialized; run create-workspace first."
             )
+        with record_run(self.output_root, "import-teacher-zip", {
+            "archive": str(self.archive_path.resolve()),
+            "template_member": self.template_member,
+        }) as run:
+            run.record_inputs([self.archive_path])
+            result = self._import_teacher_archive(run)
+            run.archive(result.metadata_path, "teacher_metadata.json")
+            return result
+
+    def _import_teacher_archive(self, run: RunRecord) -> TeacherImportResult:
+        """Extract teacher materials within a recorded operation.
+
+        :param run: Active operation receiving template-import warnings.
+        :return: Paths and filenames of the imported teacher materials.
+        :raises ValueError: If an archive or selected template is invalid.
+        :raises OSError: If inputs cannot be read or outputs cannot be written.
+        """
 
         raw_archive = self.output_root / "raw" / self.archive_path.name
         raw_archive.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(self.archive_path, raw_archive)
+        if self.archive_path.resolve() != raw_archive.resolve():
+            shutil.copy2(self.archive_path, raw_archive)
         references_root = self.output_root / "references"
         teacher_root = references_root / "teacher"
         template_root = references_root / "template"
@@ -115,6 +135,9 @@ class TeacherImporter:
         with (references_root / "teacher_metadata.json").open("w", encoding="utf-8") as file:
             json.dump(metadata, file, indent=2)
             file.write("\n")
+        run.manifest["warnings"].extend(
+            f"Ignored template file: {name}" for name in ignored_template_files
+        )
         return TeacherImportResult(
             raw_archive,
             self.template_member,

@@ -435,13 +435,13 @@ class WorkspaceReportTests(unittest.TestCase):
                 summary_text,
             )
             self.assertIn("Workspace: [./](./)", summary_text)
-            run_summary = next((workspace / "runs").glob("*.md"))
+            run_summary = next((workspace / "runs").glob("*-report/summary.md"))
             self.assertIn(
-                "| [Ada Lovelace](../students/student/) |",
+                "| [Ada Lovelace](../../students/student/) |",
                 run_summary.read_text(encoding="utf-8"),
             )
             self.assertIn(
-                "Workspace: [../](../)",
+                "Workspace: [../../](../../)",
                 run_summary.read_text(encoding="utf-8"),
             )
             report_text = report_result.reports[0].read_text(encoding="utf-8")

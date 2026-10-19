@@ -12,6 +12,7 @@ from typing import Iterable, Mapping
 from zipfile import BadZipFile, ZipFile
 
 from core.markdown import relative_markdown_link, relative_markdown_path
+from core.run_history import RunRecord, record_run
 from core.submission_names import display_submission_name, load_submission_names, sync_submission_names
 
 
@@ -95,6 +96,27 @@ class SubmissionImporter:
         """
         if not self.archive_path.is_file():
             raise FileNotFoundError(f"Student-canvas-submissions '{self.archive_path}' was not found.")
+        with record_run(self.output_root, "import-student-canvas-submissions", {
+            "archive": str(self.archive_path.resolve()),
+            "required_filename": self.required_filename,
+            "required_files": list(self.required_filenames),
+            "optional_files": sorted(self.optional_filenames),
+            "structured_submissions": self.structured_submissions,
+            "selected_submissions": sorted(self.selected_submissions),
+        }) as run:
+            run.record_inputs([self.archive_path])
+            result = self._import_submissions(run)
+            self._write_import_summary(result, run.summary)
+            return result
+
+    def _import_submissions(self, run: RunRecord) -> ImportResult:
+        """Normalize submissions while preserving progress in an active history record.
+
+        :param run: Active operation receiving completed identifiers and metadata.
+        :return: Imported submissions, warnings, and current summary location.
+        :raises ValueError: If the archive is invalid or contains unsafe paths.
+        :raises OSError: If input files cannot be read or outputs cannot be written.
+        """
         self.output_root.mkdir(parents=True, exist_ok=True)
         raw_archive = self.output_root / "raw" / self.archive_path.name
         raw_archive.parent.mkdir(parents=True, exist_ok=True)
@@ -114,10 +136,17 @@ class SubmissionImporter:
                         archive, source_name, members, names
                     )
                     result.submissions.append(submission)
+                    run.manifest["submissions"].append(submission.identifier)
+                    run.archive(
+                        submission.workspace / "submission_metadata.json",
+                        f"students/{submission.identifier}/submission_metadata.json",
+                    )
                     result.warnings.extend(
                         f"{submission.original_filename}: {warning}"
                         for warning in submission.warnings
                     )
+                    run.manifest["warnings"] = list(result.warnings)
+                    run.save()
                 if not result.submissions:
                     result.warnings.append("The student-canvas-submissions contains no files.")
                 sync_submission_names(
@@ -125,6 +154,7 @@ class SubmissionImporter:
                     [submission.identifier for submission in result.submissions],
                 )
                 result.summary = self._write_import_summary(result)
+                run.manifest["warnings"] = list(result.warnings)
                 return result
         except BadZipFile as error:
             raise ValueError(f"Student-canvas-submissions '{self.archive_path}' is not a valid ZIP file.") from error
@@ -138,14 +168,18 @@ class SubmissionImporter:
         """
         return source_name in self.selected_submissions or self._internal_name(source_name) in self.selected_submissions
 
-    def _write_import_summary(self, result: ImportResult) -> Path:
+    def _write_import_summary(
+        self, result: ImportResult, document_path: Path | None = None
+    ) -> Path:
         """Write a Markdown summary describing the completed import.
 
         :param result: Completed import result containing submissions and
             warnings.
+        :param document_path: Optional historical destination; links are resolved
+            relative to this file instead of the current workspace summary.
         :return: Workspace path of the generated import summary.
         """
-        summary_path = self.output_root / "import-summary.md"
+        summary_path = document_path or self.output_root / "import-summary.md"
         local_now = datetime.now().astimezone().replace(microsecond=0)
         run_time = f"{local_now.strftime('%Y-%m-%d %H:%M:%S')} ({local_now.tzname() or 'local'})"
         rows: list[list[str]] = []

@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from typing import Callable, Mapping, TypedDict
 
 from core.markdown import relative_markdown_link, relative_markdown_path
+from core.run_history import RunRecord, record_run
 from core.similarity import SimilarityAnalyzer, temporary_source_index
 from core.submission_names import (
     display_submission_name,
@@ -95,6 +96,23 @@ class WorkspaceReporter:
             raise FileNotFoundError(
                 f"Workspace '{self.workspace}' is not initialized; run create-workspace first."
             )
+        selected = [submission] if isinstance(submission, str) else list(submission or [])
+        with record_run(self.workspace, "report", {
+            "selected_submissions": selected,
+            "runtime_timeout": self.runtime_timeout,
+            "skip_code_analyzer": self.disable_code_analyzer,
+        }) as run:
+            return self._report(selected, run)
+
+    def _report(self, selected_submissions: list[str], run: RunRecord) -> WorkspaceReportResult:
+        """Produce current reports and archive evidence for a recorded operation.
+
+        :param selected_submissions: Identifiers to process, or an empty list for all.
+        :param run: Active history record receiving input identities and results.
+        :return: Current report, summary, and similarity-report paths.
+        :raises ValueError: If selection or saved reporting state is invalid.
+        :raises OSError: If inputs cannot be read or results cannot be written.
+        """
         workspace_metadata = json.loads(
             (self.workspace / "workspace.json").read_text(encoding="utf-8")
         )
@@ -104,7 +122,9 @@ class WorkspaceReporter:
             or "workspace metadata"
         )
         configured_analyzer = workspace_metadata.get("code_analyzer")
-        if isinstance(configured_analyzer, str) and configured_analyzer:
+        if self.disable_code_analyzer:
+            self.code_analyzer_path = None
+        elif isinstance(configured_analyzer, str) and configured_analyzer:
             self.code_analyzer_path = Path(configured_analyzer).expanduser()
         elif not self.disable_code_analyzer and self.code_analyzer_path is None:
             self.code_analyzer_path = self._find_repository_analyzer()
@@ -113,11 +133,19 @@ class WorkspaceReporter:
                     f"{self._colorize('Default CodeAnalyzer found at:', 'cyan')} "
                     f"{self.code_analyzer_path}"
                 )
-        runs_root = self.workspace / "runs"
-        runs_root.mkdir(parents=True, exist_ok=True)
-        local_now = datetime.now().astimezone().replace(microsecond=0)
+        run.manifest["options"]["code_analyzer"] = (
+            str(self.code_analyzer_path.resolve())
+            if self.code_analyzer_path is not None and not self.disable_code_analyzer else None
+        )
+        run.manifest["options"]["rule_configuration"] = self.rule_configuration
+        input_files = [self.workspace / "workspace.json"]
+        configuration = workspace_metadata.get("milestone_configuration")
+        if isinstance(configuration, str) and Path(configuration).is_file():
+            input_files.append(Path(configuration))
+        input_files.extend(path for path in (self.workspace / "references").rglob("*") if path.is_file())
+        run.record_inputs(sorted(input_files))
+        local_now = datetime.fromisoformat(run.manifest["started_at"])
         timezone_name = local_now.tzname() or "local"
-        run_id = local_now.strftime("%Y%m%d-%H%M%S")
         run_time = (
             f"{local_now.strftime('%Y-%m-%d %H:%M:%S')} ({timezone_name})"
         )
@@ -125,9 +153,9 @@ class WorkspaceReporter:
         summary_rows: list[dict[str, object]] = []
         submission_names = load_submission_names(self.workspace)
         students_root = self.workspace / "students"
-        selected_submissions = (
-            [submission] if isinstance(submission, str) else list(submission or [])
-        )
+        state_path = self.workspace / "report-state.json"
+        previous_state_path = state_path if state_path.exists() else self.workspace / "runs/summary-state.json"
+        state = self._load_summary_state(previous_state_path)
         if selected_submissions and not students_root.is_dir():
             raise ValueError(
                 "Unknown submission selection: the workspace has no submissions."
@@ -157,7 +185,12 @@ class WorkspaceReporter:
             for index, submission_root in enumerate(submission_roots, start=1):
                 metadata_path = submission_root / "submission_metadata.json"
                 if not metadata_path.is_file():
+                    run.manifest["warnings"].append(f"Skipped {submission_root.name}: missing submission_metadata.json")
                     continue
+                run.record_inputs([
+                    metadata_path,
+                    *sorted(path for path in (submission_root / "src-files").rglob("*") if path.is_file()),
+                ])
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
                 def update_status(status: str) -> None:
                     """Show the active phase for the current submission.
@@ -187,6 +220,11 @@ class WorkspaceReporter:
                     self._milestone_label(workspace_metadata),
                 )
                 reports.append(report_path)
+                run.manifest["submissions"].append(submission_root.name)
+                for filename in ("report.txt", "build-output.log", "runtime-output.log", "submission_metadata.json"):
+                    artifact = submission_root / filename
+                    if artifact.is_file():
+                        run.archive(artifact, f"students/{submission_root.name}/{filename}")
                 legacy_details = outcome["legacy_details"]
                 assert isinstance(legacy_details, dict)
                 student_files = metadata.get("student_files", metadata.get("files", []))
@@ -219,11 +257,8 @@ class WorkspaceReporter:
             len([path for path in students_root.iterdir() if path.is_dir()])
             if students_root.is_dir() else 0
         )
-        state_path = runs_root / "summary-state.json"
-        state = self._load_summary_state(state_path)
         cumulative_rows = self._merge_summary_rows(state.get("rows", []), summary_rows)
-        run_scope = "all" if not selected_submissions else "selected"
-        run_path = self._next_run_path(runs_root, run_id, run_scope)
+        run_path = run.summary
         history = state.get("history", [])
         if not isinstance(history, list):
             history = []
@@ -256,6 +291,7 @@ class WorkspaceReporter:
         similarity_report = self._write_similarity_report(
             students_root, run_time
         )
+        run.archive(similarity_report, "similarity-report.txt")
         return WorkspaceReportResult(
             self.workspace, tuple(reports), summary, similarity_report
         )
@@ -422,18 +458,26 @@ class WorkspaceReporter:
 
     @staticmethod
     def _load_summary_state(state_path: Path) -> dict[str, object]:
-        """Load cumulative summary state without failing a reporting run.
+        """Load cumulative reporting state without silently discarding invalid history.
 
         :param state_path: JSON file storing cumulative summary rows and history.
         :return: Existing state mapping, or an empty mapping.
+        :raises ValueError: If existing state is malformed.
+        :raises OSError: If an existing state file cannot be read.
         """
         if not state_path.is_file():
             return {}
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return state if isinstance(state, dict) else {}
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Invalid reporting state in '{state_path}': {error}") from error
+        if (
+            not isinstance(state, dict)
+            or not isinstance(state.get("rows", []), list)
+            or not isinstance(state.get("history", []), list)
+        ):
+            raise ValueError(f"Invalid reporting state in '{state_path}'.")
+        return state
 
     @staticmethod
     def _merge_summary_rows(
@@ -453,22 +497,6 @@ class WorkspaceReporter:
         for row in current:
             merged[str(row["submission"])] = row
         return [merged[name] for name in sorted(merged)]
-
-    def _next_run_path(self, runs_root: Path, run_id: str, scope: str) -> Path:
-        """Choose a unique path for an immutable per-run summary.
-
-        :param runs_root: Workspace directory for immutable run summaries.
-        :param run_id: Timestamp-based run identifier.
-        :param scope: ``all`` or ``selected`` run label.
-        :return: New Markdown run-summary path.
-        """
-        runs_root.mkdir(parents=True, exist_ok=True)
-        candidate = runs_root / f"{run_id}-{scope}.md"
-        suffix = 2
-        while candidate.exists():
-            candidate = runs_root / f"{run_id}-{scope}-{suffix}.md"
-            suffix += 1
-        return candidate
 
     @staticmethod
     def _summary_status(status: str) -> str:
