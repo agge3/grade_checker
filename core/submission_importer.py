@@ -626,8 +626,10 @@ class SubmissionImporter:
                 }
                 for name in direct_files:
                     filename = PurePosixPath(name).name
+                    lowered = filename.lower()
                     if filename not in allowed:
-                        warnings.append(f"additional root file '{filename}' was ignored")
+                        if "class" not in lowered and "sequence" not in lowered:
+                            warnings.append(f"additional root file '{filename}' was ignored")
                         continue
                     target = source_root / filename
                     if target.exists():
@@ -655,7 +657,7 @@ class SubmissionImporter:
                     warnings.append(f"additional UML directories ignored: {uml_dirs[1:]}")
                 parent_matches = [
                     name for name in direct_files
-                    if "uml" in PurePosixPath(name).name.lower()
+                    if PurePosixPath(name).name not in allowed
                     and ("class" in PurePosixPath(name).name.lower()
                          or "sequence" in PurePosixPath(name).name.lower())
                 ]

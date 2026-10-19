@@ -633,6 +633,39 @@ class WorkspaceReportTests(unittest.TestCase):
                 result.submissions[0].warnings,
             )
 
+    def test_structured_submission_imports_project_root_uml_files(self) -> None:
+        """Ensure class and sequence diagrams beside project sources are imported."""
+        from core.submission_importer import SubmissionImporter
+        from zipfile import ZipFile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inner = root / "student.zip"
+            with ZipFile(inner, "w") as submitted:
+                submitted.writestr("Project/hash_table.cpp", "source")
+                submitted.writestr("Project/ClassDiagram.png", "class")
+                submitted.writestr("Project/SequenceDiagram.png", "sequence")
+            outer = root / "submissions.zip"
+            with ZipFile(outer, "w") as archive:
+                archive.write(inner, "student.zip")
+
+            result = SubmissionImporter(
+                outer,
+                root / "workspace",
+                required_filename="hash_table.cpp",
+                required_filenames=("hash_table.cpp",),
+                optional_filenames=(),
+                structured_submissions=True,
+            ).import_submissions()
+            student = result.submissions[0].workspace
+            self.assertTrue((student / "src-files/hash_table.cpp").is_file())
+            self.assertTrue((student / "uml-diagrams/ClassDiagram.png").is_file())
+            self.assertTrue((student / "uml-diagrams/SequenceDiagram.png").is_file())
+            self.assertEqual(
+                result.submissions[0].warnings,
+                ("UML files were found in the project root instead of an UML directory",),
+            )
+
     def test_structured_submission_imports_canvas_root_files_without_zip(self) -> None:
         """Ensure direct Canvas files import with a format warning and UML matches."""
         from core.submission_importer import SubmissionImporter

@@ -46,6 +46,8 @@ maintainer must not move these entries into a numbered release or change
 
 ### Fixed
 
+- Fixed structured student imports dropping class and sequence UML files placed
+  directly beside the project source files.
 - Report history now rejects malformed cumulative state instead of silently
   discarding prior results.
 - Teacher archives already stored in the workspace's `raw/` directory can be

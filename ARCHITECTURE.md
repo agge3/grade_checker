@@ -291,9 +291,10 @@ separate later-stage component: it preserves student-canvas-submissions under
 `raw/`, creates normalized directories under `students/`, and records
 provenance and warnings in `submission_metadata.json`. The importer supports
 direct Canvas files, flat student ZIPs, and the preferred ZIP layout with one
-top-level project directory. Source files and directly contained UML matches
-are imported separately, while each non-preferred layout remains flagged for
-manual review. Repeated `--submission` options filter discovered groups by
+top-level project directory. Source files and directly contained class- or
+sequence-named UML matches are imported separately, whether those UML files
+are in a UML directory or beside the project sources, while each non-preferred
+layout remains flagged for manual review. Repeated `--submission` options filter discovered groups by
 source name or normalized identifier; interactive terminal runs first ask
 whether all groups should be imported and show a checklist only when needed,
 while non-interactive runs import every group by default. macOS archive
