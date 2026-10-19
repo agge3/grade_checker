@@ -175,5 +175,13 @@
 	],
 	"files": [
 		"milestone3.json"
-	]
+	],
+	"submission": {
+		"required_files": [
+			"cache_manager.cpp",
+			"hash_table.cpp",
+			"doubly_linked_list.cpp"
+		],
+		"optional_files": ["README.md"]
+	}
 }
