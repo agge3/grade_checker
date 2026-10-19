@@ -270,6 +270,65 @@ class TeacherImportTests(unittest.TestCase):
         )
 
 
+class RubricCommandTests(unittest.TestCase):
+    """Verify checklist generation and aggregate comment compilation commands."""
+
+    def test_generate_checklists_and_comments(self) -> None:
+        """Create an editable checklist and compile its completed comments."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            references = workspace / "references"
+            student_root = workspace / "students" / "student01"
+            references.mkdir(parents=True)
+            student_root.mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            (student_root / "submission_metadata.json").write_text(
+                json.dumps({"identifier": "student01"}), encoding="utf-8"
+            )
+            rubric = references / "rubric.txt"
+            rubric.write_text(
+                "group: Root | sum\n"
+                "  rule: R-01 | Missing requirement | deduction=2\n"
+                "    comment_if: applied\n"
+                "      # Please address the missing requirement.\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                main.main([
+                    "generate-rubric-checklists",
+                    "--workspace", str(workspace),
+                    "--rubric", str(rubric),
+                ]),
+                0,
+            )
+            checklist = student_root / "rubric-checklist.md"
+            self.assertTrue(checklist.is_file())
+            checklist_text = checklist.read_text(encoding="utf-8")
+            self.assertIn("../../references/rubric-comments.md#r-01", checklist_text)
+            checklist.write_text(
+                checklist_text
+                .replace("Grading status: [ ]", "Grading status: [x]")
+                .replace("[ ] **R-01**", "[x] **R-01**")
+                .replace(
+                    "Additional comment: ________________________________________",
+                    "Additional comment: checked manually",
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                main.main([
+                    "generate-comments",
+                    "--workspace", str(workspace),
+                    "--rubric", str(rubric),
+                ]),
+                0,
+            )
+            comments = (workspace / "comments.md").read_text(encoding="utf-8")
+            self.assertIn("checked manually", comments)
+            self.assertIn("Please address the missing requirement.", comments)
+
+
 class WorkspaceReportTests(unittest.TestCase):
     """Verify reporting prepares isolated teacher-template build workspaces."""
 
@@ -496,12 +555,12 @@ class WorkspaceReportTests(unittest.TestCase):
             self.assertIn("Summary: 0 found, 0 missing.", report_text)
             self.assertNotIn("Raw Build Output", report_text)
             self.assertNotIn("Runtime Output", report_text)
-            notes = workspace / "students" / result.submissions[0].identifier / "notes.md"
-            notes_text = notes.read_text(encoding="utf-8")
-            self.assertIn("# TA Notes: Ada Lovelace — Milestone 2", notes_text)
-            self.assertIn("> [!INFO]- About TA notes", notes_text)
-            self.assertIn("different from [report.txt](report.txt)", notes_text)
-            self.assertIn("[overrides.json](overrides.json)", notes_text)
+            checklist = workspace / "students" / result.submissions[0].identifier / "rubric-checklist.md"
+            self.assertIn("Rubric checklist:", report_text)
+            self.assertFalse(checklist.exists())
+            self.assertFalse(
+                (workspace / "students" / result.submissions[0].identifier / "notes.md").exists()
+            )
 
     def test_structured_submission_imports_source_and_uml_files(self) -> None:
         """Ensure Milestone 2 layout rules separate source and UML artifacts."""

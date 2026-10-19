@@ -25,12 +25,24 @@ maintainer must not move these entries into a numbered release or change
 - Added overlay workspaces for combined similarity analysis, allowing later
   resubmissions to replace matching normalized submissions while preserving
   original-only and additional submissions.
+- Added a documented structured rubric grammar with nested aggregation caps,
+  mutually exclusive selections, conditional comments, deduction calculation,
+  and generated Markdown checklists.
+- Added `generate-rubric-checklists` and `generate-comments` commands for
+  completing per-submission Markdown checklists and compiling comments after
+  grading.
+
 
 ### Changed
 
 - Workspace schema version 3 stores each operation in its own run directory
   and moves cumulative reporting state to `report-state.json`, preserving
   existing history and using the legacy state on the first new report.
+- Updated rubric examples to use per-submission checklists as the combined
+  grading record, with relative links to rubric guidance and space for
+  student-specific and overall TA comments.
+- Replaced automatically generated per-submission `notes.md` files with the
+  rubric checklist as the combined manual grading record.
 
 ### Fixed
 

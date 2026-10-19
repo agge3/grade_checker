@@ -24,6 +24,8 @@ main.py
                                    submissions into isolated workspaces
   +-- core.markdown ------------ builds portable relative links for Markdown output
   +-- core.run_history --------- records operation outcomes and archives results
+  +-- core.rubric -------------- parses structured deduction rubrics, applies
+  |                              aggregation caps, and renders checklists
   +-- core.teacher_importer ---- preserves the teacher ZIP and extracts the
                                   selected template and grading references
   |
@@ -192,7 +194,7 @@ overlay behavior for its cohort-level similarity report while keeping grading
 scope in the primary workspace.
 
 Each generated `students/<submission>/` directory contains the student's
-`src-files/`, metadata, report, logs, notes, and overrides.
+`src-files/`, metadata, report, logs, rubric checklist, and optional overrides.
 
 Runtime stdout is compared with the first TA-provided output reference under
 `references/teacher/`. The result is recorded as an exact match, a
@@ -234,6 +236,17 @@ such as `cfg["options"]["build"]`. The typed `cfg.data` property exposes the
 declared `ConfigData` structure, which is composed of `TypedDict` definitions
 for options, grading settings, fetching settings, extra credit, and method
 definitions.
+
+Structured manual deduction rubrics are independent workspace documents. The
+`core.rubric` module parses their two-space indentation grammar into groups and
+leaf rules. Group aggregation expressions such as `sum(cap=20)` and
+`select(1, highest_deduction)` define how deductions combine. The CLI renders
+the source into `references/rubric-comments.md` and one editable
+`students/<submission>/rubric-checklist.md` per submission. The checklist is
+the single manual grading record: it stores rule selections, additional
+student-specific comments, and overall TA notes while linking to the generated
+guidance instead of copying its master comment text. `generate-comments`
+evaluates all completed checklists and writes the aggregate `comments.md`.
 
 Configuration is passed explicitly to application components. `Fetcher`,
 `Build`, `Grader`, and `Reporter2` receive the configuration they need instead

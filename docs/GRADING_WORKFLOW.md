@@ -186,10 +186,14 @@ the original archive.
    explicit timeout and failure behavior.
 8. The application produces a report for every submission, including
    successes, failures, warnings, evidence, and checks requiring manual review.
-9. The TA reviews reports, manually maps each submission to a student, resolves
-   unusual cases using notes or overrides, and transfers the relevant results
-   into the spreadsheet.
-10. The workspace remains reproducible so the TA can rerun grading after fixing
+9. The TA generates and completes one Markdown rubric checklist per submission,
+   using relative links to the reusable rubric guidance and recording any
+   student-specific or overall notes in that same checklist.
+10. After all checklists are complete, the application compiles the comments for
+   every student; the TA transfers the resulting comments and points into the
+   spreadsheet. Structured corrections to automated findings remain in
+   `overrides.json`.
+11. The workspace remains reproducible so the TA can rerun grading after fixing
    one submission or changing a grading rule.
 
 The original archives and raw run results should remain separate from any
@@ -428,7 +432,9 @@ should provide:
 - Workflow flags for archive recovery, late markers, file provenance,
   configuration mismatches, expected-output checks, template-file changes, and
   similarity-analysis status.
-- A location for TA notes and overrides.
+- A per-submission rubric checklist containing manual rule selections,
+  additional comments, and overall TA notes, plus a location for structured
+  overrides.
 
 The application does not calculate points or assign grades. It provides
 information and evidence for each criterion, and the TA decides the points
@@ -445,7 +451,9 @@ in the report. The report should remain quick to scan for manual spreadsheet
 grading while retaining enough evidence for unusual cases.
 
 Each `students/<identifier>/` directory contains the current `report.txt`,
-`build-output.log`, and `runtime-output.log`. The cohort-level
+`build-output.log`, `runtime-output.log`, and `rubric-checklist.md`. The
+workspace-level `references/rubric-comments.md` contains generated reusable
+guidance, while `comments.md` is the latest compiled comments document. The cohort-level
 `similarity-report.txt` is stored at the workspace root. The cumulative
 `report-summary.md` retains the latest known row for every submission, backed
 by `report-state.json`; `import-summary.md` describes the latest import.
@@ -480,7 +488,7 @@ points.
 
 The design should support:
 
-- Per-submission notes.
+- Per-submission rubric checklists with rule-specific and overall notes.
 - Per-criterion finding corrections or annotations with an explanation.
 - A record of the original automated result.
 - Rerunning only one submission when possible.
@@ -530,11 +538,13 @@ Student ZIP + teacher ZIP + reference solution + rubric configuration
                               │
                  ┌────────────┴────────────┐
                  ▼                         ▼
-        Submission reports             TA notes/overrides
-                 │                         │
-                 └────────────┬────────────┘
-                              ▼
-                 Manual spreadsheet completion
+        Submission reports          Rubric checklists
+                                           │
+                                           ▼
+                                  Compiled student comments
+                                           │
+                                           ▼
+                                  Manual spreadsheet completion
 ```
 
 ## Open design decisions

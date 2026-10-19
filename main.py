@@ -11,6 +11,7 @@ import config
 from tools import util
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -27,6 +28,7 @@ from core.workspace_reporter import WorkspaceReportResult, WorkspaceReporter
 from core.run_history import record_run
 from core.submission_names import (
     SUBMISSION_NAMES_FILENAME,
+    display_submission_name,
     format_submission_label,
     load_submission_names,
 )
@@ -37,6 +39,12 @@ from core.report_index import (
     create_report_index,
     create_runtime_log_index,
     ReportIndexResult,
+)
+from core.rubric import (
+    parse_completed_checklist,
+    render_compiled_comments,
+    render_rubric_checklist,
+    render_rubric_guidance,
 )
 
 
@@ -840,6 +848,481 @@ def _select_submission_numbers(
     return list(dict.fromkeys(submissions[index] for index in selected_indices))
 
 
+def _rubric_parser(command_name: str, description: str) -> argparse.ArgumentParser:
+    """Build the shared parser for commands that consume a workspace rubric.
+
+    :param command_name: Subcommand name shown in argparse help output.
+    :param description: Human-readable description of the operation.
+    :return: Parser containing workspace, rubric, and submission options.
+    """
+    parser = argparse.ArgumentParser(
+        prog=f"Grade Checker {command_name}",
+        description=description,
+    )
+    parser.add_argument(
+        "--workspace",
+        help="Initialized grading workspace directory; prompts if omitted",
+    )
+    parser.add_argument(
+        "--rubric",
+        help="Authoritative rubric file; defaults to references/rubric.txt",
+    )
+    parser.add_argument(
+        "--submission",
+        action="append",
+        help="Process one or more normalized submission identifiers; repeat the option",
+    )
+    return parser
+
+
+def _checklist_parser() -> argparse.ArgumentParser:
+    """Build the parser for per-submission rubric checklist generation.
+
+    :return: Parser describing checklist generation options.
+    """
+    parser = _rubric_parser(
+        "generate-rubric-checklists",
+        "Generate editable Markdown rubric checklists for submissions.",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace existing checklists; otherwise preserve grader edits",
+    )
+    return parser
+
+
+def _comments_parser() -> argparse.ArgumentParser:
+    """Build the parser for compiling completed rubric comments.
+
+    :return: Parser describing comment compilation options.
+    """
+    parser = _rubric_parser(
+        "generate-comments",
+        "Compile completed rubric checklists into one Markdown comments file.",
+    )
+    parser.add_argument(
+        "--output",
+        help="Compiled comments path; defaults to <workspace>/comments.md",
+    )
+    parser.add_argument(
+        "--allow-incomplete",
+        action="store_true",
+        help="Compile checklists without a checked completion marker",
+    )
+    parser.add_argument(
+        "--allow-stale-rubric",
+        action="store_true",
+        help="Compile checklists made from a different rubric digest",
+    )
+    return parser
+
+
+def _select_rubric_interactively(workspace: str | Path) -> str:
+    """Select an authoritative rubric file for a workspace.
+
+    :param workspace: Workspace containing candidate rubric files.
+    :return: Selected rubric path.
+    :raises ValueError: If the selection is cancelled or invalid.
+    :raises FileNotFoundError: If no rubric file can be selected.
+    """
+    root = Path(workspace).expanduser()
+    candidates = sorted(
+        path for path in (root / "references").glob("rubric*")
+        if path.is_file() and path.suffix.lower() in {".txt", ".md"}
+    )
+    custom_label = "Enter a custom rubric path"
+    options = [*candidates, custom_label]
+    if not candidates and not sys.stdin.isatty():
+        raise FileNotFoundError(
+            f"No rubric file was found under '{root / 'references'}'; provide --rubric."
+        )
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            import questionary
+        except ImportError:
+            questionary = None
+        if questionary is not None:
+            selected = questionary.select(
+                "Select the authoritative rubric:",
+                choices=[str(path) for path in candidates] + [custom_label],
+            ).ask()
+            if selected is None:
+                raise ValueError("Rubric selection was cancelled.")
+            if selected == custom_label:
+                return _custom_rubric_path()
+            return selected
+    print("Select the authoritative rubric:")
+    for index, option in enumerate(options, start=1):
+        print(f"  {index}. {option}")
+    selection = input("Rubric number [1]: ").strip() or "1"
+    try:
+        selected_index = int(selection) - 1
+    except ValueError as error:
+        raise ValueError("Rubric selection must be a number.") from error
+    if selected_index == len(candidates):
+        return _custom_rubric_path()
+    if 0 <= selected_index < len(candidates):
+        return str(candidates[selected_index])
+    raise ValueError("Rubric selection is out of range.")
+
+
+def _custom_rubric_path() -> str:
+    """Ask for a rubric path when the workspace candidates are insufficient.
+
+    :return: Entered rubric path.
+    :raises ValueError: If the prompt is cancelled or empty.
+    """
+    try:
+        import questionary
+    except ImportError:
+        questionary = None
+    if questionary is not None and sys.stdin.isatty() and sys.stdout.isatty():
+        value = questionary.path("Authoritative rubric path:").ask()
+        if value is None:
+            raise ValueError("Rubric path selection was cancelled.")
+    else:
+        value = input("Authoritative rubric path: ").strip()
+    cleaned = _clean_entered_value(value)
+    if not cleaned:
+        raise ValueError("An authoritative rubric path is required.")
+    return cleaned
+
+
+def _resolve_rubric_path(
+    workspace: str | Path, supplied_path: str | None
+) -> Path:
+    """Resolve and validate the authoritative rubric path.
+
+    :param workspace: Workspace used for a workspace-relative rubric path.
+    :param supplied_path: Explicit rubric path, or ``None`` for discovery.
+    :return: Absolute rubric path.
+    :raises FileNotFoundError: If the selected or discovered rubric is absent.
+    """
+    root = Path(workspace).expanduser()
+    if supplied_path:
+        candidate = Path(supplied_path).expanduser()
+        if not candidate.is_absolute() and not candidate.is_file():
+            workspace_candidate = root / candidate
+            if workspace_candidate.is_file():
+                candidate = workspace_candidate
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Rubric file '{candidate}' was not found.")
+        return candidate.resolve()
+    for candidate in (root / "references" / "rubric.txt", root / "references" / "rubric.md"):
+        if candidate.is_file():
+            return candidate.resolve()
+    raise FileNotFoundError(
+        f"No rubric file was found under '{root / 'references'}'; provide --rubric."
+    )
+
+
+def _resolve_selected_submissions(
+    workspace: Path,
+    supplied: Sequence[str] | None,
+    interactive: bool,
+) -> list[str]:
+    """Resolve requested submission identifiers and validate their directories.
+
+    :param workspace: Initialized workspace containing student directories.
+    :param supplied: Explicit identifiers from repeated ``--submission`` flags.
+    :param interactive: Whether omitted selections should be prompted for.
+    :return: Unique submission identifiers in processing order.
+    :raises ValueError: If a requested identifier is unavailable.
+    """
+    available = _existing_submissions(workspace)
+    selected_values = (
+        list(supplied)
+        if supplied
+        else _select_submission_interactively(workspace)
+        if interactive
+        else available
+    )
+    selected = available if selected_values is None else selected_values
+    if not selected:
+        raise ValueError(f"No submissions were found in '{workspace / 'students'}'.")
+    unknown = [identifier for identifier in selected if identifier not in available]
+    if unknown:
+        raise ValueError(
+            "Unknown submission(s): " + ", ".join(unknown) + "."
+        )
+    return list(dict.fromkeys(selected))
+
+
+def _rubric_digest(text: str) -> str:
+    """Calculate the stable content digest recorded in generated checklists.
+
+    :param text: Authoritative rubric source text.
+    :return: Lowercase SHA-256 digest of the exact source text.
+    """
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _write_generated_file(path: Path, content: str) -> None:
+    """Create a generated Markdown file and its parent directories.
+
+    :param path: Destination file to write.
+    :param content: Complete UTF-8 text for the file.
+    :raises OSError: If the destination cannot be created or written.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _print_rubric_checklist_command(
+    workspace: str,
+    rubric: Path,
+    submissions: Sequence[str] | None,
+    overwrite: bool,
+) -> None:
+    """Print the CLI equivalent for checklist generation.
+
+    :param workspace: Workspace selected during interactive execution.
+    :param rubric: Authoritative rubric path selected during execution.
+    :param submissions: Explicit submissions selected, or ``None`` for all.
+    :param overwrite: Whether existing checklists were replaced.
+    """
+    command = [
+        "python3", "main.py", "generate-rubric-checklists",
+        "--workspace", workspace, "--rubric", str(rubric),
+    ]
+    _append_repeated_options(command, "--submission", submissions or ())
+    if overwrite:
+        command.append("--overwrite")
+    _print_equivalent_command(command)
+
+
+def generate_rubric_checklists(arguments: Sequence[str]) -> int:
+    """Generate editable Markdown grading records for selected submissions.
+
+    :param arguments: Arguments following ``generate-rubric-checklists``.
+    :return: Zero after guidance and checklists are generated.
+    :raises FileNotFoundError: If the workspace or rubric is unavailable.
+    :raises ValueError: If the rubric or submission selection is invalid.
+    """
+    args = _checklist_parser().parse_args(list(arguments))
+    interactive = not args.workspace or not args.rubric
+    workspace_value = (
+        _clean_entered_value(args.workspace)
+        if args.workspace
+        else _select_workspace_interactively()
+    )
+    workspace, _ = _validate_workspace_for_analysis(workspace_value)
+    rubric_value = args.rubric or _select_rubric_interactively(workspace)
+    rubric_path = _resolve_rubric_path(workspace, rubric_value)
+    rubric_text = rubric_path.read_text(encoding="utf-8")
+    rubric_digest = _rubric_digest(rubric_text)
+    guidance_path = workspace / "references" / "rubric-comments.md"
+    source_link = os.path.relpath(rubric_path, guidance_path.parent).replace(os.sep, "/")
+    selected = _resolve_selected_submissions(workspace, args.submission, interactive)
+    names = load_submission_names(workspace)
+    created: list[Path] = []
+    skipped: list[Path] = []
+    with record_run(workspace, "generate-rubric-checklists", {
+        "rubric": str(rubric_path),
+        "overwrite": args.overwrite,
+        "selected_submissions": selected,
+    }) as run:
+        run.record_inputs([
+            rubric_path,
+            *[
+                workspace / "students" / identifier / "submission_metadata.json"
+                for identifier in selected
+            ],
+        ])
+        _write_generated_file(
+            guidance_path,
+            render_rubric_guidance(rubric_text, source_link),
+        )
+        run.archive(guidance_path, "references/rubric-comments.md")
+        for identifier in selected:
+            student_root = workspace / "students" / identifier
+            checklist_path = student_root / "rubric-checklist.md"
+            if checklist_path.exists() and not args.overwrite:
+                skipped.append(checklist_path)
+                continue
+            guidance_link = os.path.relpath(
+                guidance_path, student_root
+            ).replace(os.sep, "/")
+            checklist = render_rubric_checklist(
+                rubric_text,
+                guidance_link,
+                display_submission_name(identifier, names),
+                rubric_digest,
+            )
+            _write_generated_file(checklist_path, checklist)
+            created.append(checklist_path)
+            run.archive(
+                checklist_path,
+                f"students/{identifier}/rubric-checklist.md",
+            )
+        run.manifest["submissions"] = selected
+        run.save()
+    print(f"{_colorize('Rubric guidance:', 'green')} {_display_workspace_path(workspace, guidance_path)}")
+    print(f"{_colorize('Checklists created:', 'green')} {len(created)}")
+    if skipped:
+        print(
+            f"{_colorize('Existing checklists preserved:', 'yellow')} "
+            f"{len(skipped)} (use --overwrite to replace them)"
+        )
+    if interactive:
+        _print_rubric_checklist_command(
+            str(workspace), rubric_path,
+            selected,
+            args.overwrite,
+        )
+    return 0
+
+
+def _print_comments_command(
+    workspace: str,
+    rubric: Path,
+    submissions: Sequence[str] | None,
+    output: str | None,
+    allow_incomplete: bool,
+    allow_stale_rubric: bool,
+) -> None:
+    """Print the CLI equivalent for comment compilation.
+
+    :param workspace: Workspace selected during interactive execution.
+    :param rubric: Authoritative rubric path selected during execution.
+    :param submissions: Explicit submissions selected, or ``None`` for all.
+    :param output: Optional output path selected by the user.
+    :param allow_incomplete: Whether incomplete checklists are permitted.
+    :param allow_stale_rubric: Whether stale rubric digests are permitted.
+    """
+    command = [
+        "python3", "main.py", "generate-comments",
+        "--workspace", workspace, "--rubric", str(rubric),
+    ]
+    _append_repeated_options(command, "--submission", submissions or ())
+    _append_option(command, "--output", output)
+    if allow_incomplete:
+        command.append("--allow-incomplete")
+    if allow_stale_rubric:
+        command.append("--allow-stale-rubric")
+    _print_equivalent_command(command)
+
+
+def _student_comment_section(compiled: str) -> list[str]:
+    """Nest a single compiled student comment document in an aggregate file.
+
+    :param compiled: Markdown rendered for one student's checklist.
+    :return: Markdown lines with the document title changed to a subsection.
+    """
+    lines = compiled.rstrip().splitlines()
+    if lines and lines[0].startswith("# "):
+        lines[0] = "## " + lines[0][2:]
+    return lines
+
+
+def generate_comments(arguments: Sequence[str]) -> int:
+    """Compile completed per-submission checklists into one comments document.
+
+    :param arguments: Arguments following ``generate-comments``.
+    :return: Zero after the aggregate comments file is written.
+    :raises FileNotFoundError: If the workspace, rubric, or checklist is absent.
+    :raises ValueError: If a checklist is incomplete, stale, or malformed.
+    """
+    args = _comments_parser().parse_args(list(arguments))
+    interactive = not args.workspace or not args.rubric
+    workspace_value = (
+        _clean_entered_value(args.workspace)
+        if args.workspace
+        else _select_workspace_interactively()
+    )
+    workspace, _ = _validate_workspace_for_analysis(workspace_value)
+    rubric_value = args.rubric or _select_rubric_interactively(workspace)
+    rubric_path = _resolve_rubric_path(workspace, rubric_value)
+    rubric_text = rubric_path.read_text(encoding="utf-8")
+    expected_digest = _rubric_digest(rubric_text)
+    guidance_path = workspace / "references" / "rubric-comments.md"
+    source_link = os.path.relpath(rubric_path, guidance_path.parent).replace(os.sep, "/")
+    _write_generated_file(
+        guidance_path,
+        render_rubric_guidance(rubric_text, source_link),
+    )
+    selected = _resolve_selected_submissions(workspace, args.submission, interactive)
+    output_path = (
+        Path(args.output).expanduser()
+        if args.output
+        else workspace / "comments.md"
+    )
+    if args.output and not output_path.is_absolute():
+        output_path = workspace / output_path
+    output_path = output_path.absolute()
+    names = load_submission_names(workspace)
+    compiled_sections: list[list[str]] = []
+    checklist_paths: list[Path] = []
+    with record_run(workspace, "generate-comments", {
+        "rubric": str(rubric_path),
+        "output": str(output_path),
+        "allow_incomplete": args.allow_incomplete,
+        "allow_stale_rubric": args.allow_stale_rubric,
+        "selected_submissions": selected,
+    }) as run:
+        input_paths = [rubric_path, guidance_path]
+        for identifier in selected:
+            checklist_path = workspace / "students" / identifier / "rubric-checklist.md"
+            if not checklist_path.is_file():
+                raise FileNotFoundError(
+                    f"Rubric checklist for '{identifier}' was not found at '{checklist_path}'."
+                )
+            checklist_paths.append(checklist_path)
+            input_paths.append(checklist_path)
+        run.record_inputs(input_paths)
+        for identifier, checklist_path in zip(selected, checklist_paths):
+            checklist = parse_completed_checklist(
+                checklist_path.read_text(encoding="utf-8")
+            )
+            if checklist.rubric_digest != expected_digest and not args.allow_stale_rubric:
+                raise ValueError(
+                    f"Checklist '{checklist_path}' was generated from a different rubric; "
+                    "regenerate it or use --allow-stale-rubric."
+                )
+            if not checklist.complete and not args.allow_incomplete:
+                raise ValueError(
+                    f"Checklist '{checklist_path}' is not marked complete; "
+                    "finish it or use --allow-incomplete."
+                )
+            checklist_link = os.path.relpath(
+                checklist_path, output_path.parent
+            ).replace(os.sep, "/")
+            guidance_link = os.path.relpath(
+                guidance_path, output_path.parent
+            ).replace(os.sep, "/")
+            compiled_sections.append(_student_comment_section(render_compiled_comments(
+                rubric_text,
+                checklist,
+                display_submission_name(identifier, names),
+                checklist_link,
+                guidance_link,
+            )))
+        rubric_link = os.path.relpath(rubric_path, output_path.parent).replace(os.sep, "/")
+        lines = [
+            "# Compiled Rubric Comments", "",
+            f"Rubric: [{rubric_link}]({rubric_link})  ",
+            f"Guidance: [{os.path.relpath(guidance_path, output_path.parent).replace(os.sep, '/')}]({os.path.relpath(guidance_path, output_path.parent).replace(os.sep, '/')})",
+            "",
+        ]
+        for section in compiled_sections:
+            lines.extend(["---", "", *section, ""])
+        _write_generated_file(output_path, "\n".join(lines).rstrip() + "\n")
+        run.manifest["submissions"] = selected
+        run.archive(output_path, "comments.md")
+        run.save()
+    print(f"{_colorize('Compiled comments:', 'green')} {_display_workspace_path(workspace, output_path)}")
+    if interactive:
+        _print_comments_command(
+            str(workspace), rubric_path,
+            selected,
+            args.output,
+            args.allow_incomplete,
+            args.allow_stale_rubric,
+        )
+    return 0
+
+
 def _select_import_submissions(
     submissions: list[str], questionary: object | None
 ) -> list[str] | None:
@@ -1437,7 +1920,7 @@ def _index_file_choices(workspace: str | Path) -> list[str]:
         "report.txt",
         "build-output.log",
         "runtime-output.log",
-        "notes.md",
+        "rubric-checklist.md",
         "overrides.json",
     ]
     students_root = Path(workspace).expanduser() / "students"
@@ -2064,6 +2547,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return import_teacher_zip(command_arguments[1:])
     if command_arguments and command_arguments[0] == "report":
         return report(command_arguments[1:])
+    if command_arguments and command_arguments[0] == "generate-rubric-checklists":
+        return generate_rubric_checklists(command_arguments[1:])
+    if command_arguments and command_arguments[0] == "generate-comments":
+        return generate_comments(command_arguments[1:])
     if command_arguments and command_arguments[0] == "analyze-similarity":
         return analyze(command_arguments[1:])
     if command_arguments and command_arguments[0] == "generate-index-report":

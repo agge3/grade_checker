@@ -8,6 +8,7 @@ from tests.unit import file_processor_unit
 from tests.unit import grader_unit
 from tests.unit import main_unit
 from tests.unit import similarity_unit
+from tests.unit import rubric_unit
 from tests.unit import run_history_unit
 
 import unittest
@@ -30,6 +31,7 @@ def main():
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(grader_unit))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(main_unit))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(similarity_unit))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(rubric_unit))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(run_history_unit))
 
     # Run test suite.

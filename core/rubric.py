@@ -1,0 +1,1042 @@
+"""Parse structured grading rubrics and render grader checklists.
+
+The rubric language deliberately keeps scoring behavior on group nodes and
+point values on leaf rules. This makes capped sums and mutually exclusive
+rules explicit without requiring a reader to infer meaning from prose.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+from typing import Literal, TypeAlias
+from urllib.parse import quote
+
+
+Number: TypeAlias = int | float
+AggregationName: TypeAlias = Literal["sum", "select"]
+
+
+@dataclass(frozen=True)
+class Aggregation:
+    """Describe how a rubric group combines child deductions.
+
+    :param name: The aggregation operation, either sum or select.
+    :param cap: Optional maximum deduction produced by the operation.
+    :param count: Maximum number of child deductions selected by select.
+    :param selection: Selection policy used by select.
+    """
+
+    name: AggregationName
+    cap: Number | None = None
+    count: int | None = None
+    selection: str | None = None
+
+    def display(self) -> str:
+        """Return the canonical grammar representation of this operation.
+
+        :return: The aggregation text used in rubric documents.
+        """
+        if self.name == "sum":
+            return "sum" if self.cap is None else f"sum(cap={self.cap:g})"
+        selection = "" if self.selection is None else f", {self.selection}"
+        return f"select({self.count}{selection})"
+
+
+@dataclass(frozen=True)
+class RubricComment:
+    """Describe a conditional comment attached to a rubric node.
+
+    :param condition: The condition that makes the comment applicable.
+    :param lines: Comment-template lines written after the hash marker.
+    """
+
+    condition: str
+    lines: tuple[str, ...]
+
+
+@dataclass
+class RubricRule:
+    """Represent one selectable deduction rule.
+
+    :param identifier: Stable short identifier for the issue.
+    :param title: Human-readable description of the issue.
+    :param deduction: Non-negative number of points deducted when applied.
+    :param comments: Conditional comments available for the rule.
+    """
+
+    identifier: str
+    title: str
+    deduction: Number
+    comments: list[RubricComment] = field(default_factory=list)
+
+
+@dataclass
+class RubricGroup:
+    """Represent a hierarchical rubric group.
+
+    :param title: Human-readable category or deduction-pool name.
+    :param aggregation: Operation used to combine child deductions.
+    :param children: Nested groups and leaf deduction rules.
+    :param comments: Conditional comments available for the group.
+    """
+
+    title: str
+    aggregation: Aggregation
+    children: list[RubricNode] = field(default_factory=list)
+    comments: list[RubricComment] = field(default_factory=list)
+
+
+RubricNode: TypeAlias = RubricGroup | RubricRule
+
+
+@dataclass(frozen=True)
+class EvaluatedRubricComment:
+    """Represent one conditional comment activated by a completed rubric.
+
+    :param owner: Rule identifier or group title owning the comment.
+    :param condition: Condition that activated the comment.
+    :param lines: Comment-template lines to include in the compiled output.
+    """
+
+    owner: str
+    condition: str
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RubricEvaluation:
+    """Describe the result of evaluating applied rubric rule identifiers.
+
+    :param deduction: Aggregated deduction after caps and selections.
+    :param applied_rule_ids: Leaf rules checked in the student record.
+    :param selected_rule_ids: Leaf rules that contributed to the deduction.
+    :param comments: Conditional comments activated by the evaluation.
+    """
+
+    deduction: Number
+    applied_rule_ids: frozenset[str]
+    selected_rule_ids: frozenset[str]
+    comments: tuple[EvaluatedRubricComment, ...]
+
+
+@dataclass(frozen=True)
+class CompletedRubricChecklist:
+    """Represent the editable grading data parsed from one Markdown checklist.
+
+    :param applied_rule_ids: Rule identifiers marked as applied by the grader.
+    :param additional_comments: Student-specific comments keyed by rule ID.
+    :param overall_notes: Submission-level notes from the checklist.
+    :param complete: Whether the checklist's completion marker is checked.
+    :param rubric_digest: SHA-256 digest recorded when the checklist was made.
+    """
+
+    applied_rule_ids: frozenset[str]
+    additional_comments: dict[str, str]
+    overall_notes: str
+    complete: bool
+    rubric_digest: str | None
+
+
+@dataclass(frozen=True)
+class _NodeEvaluation:
+    """Carry raw and selected deductions through recursive rubric evaluation."""
+
+    raw_deduction: Number
+    effective_deduction: Number
+    selected_rule_ids: frozenset[str]
+    comments: tuple[EvaluatedRubricComment, ...]
+
+
+_INDENT_WIDTH = 2
+_GROUP_PREFIX = "group:"
+_RULE_PREFIX = "rule:"
+_COMMENT_PREFIX = "comment_if:"
+_CAP_PATTERN = re.compile(r"^sum\(cap=(?P<cap>[0-9]+(?:\.[0-9]+)?)\)$")
+_SELECT_PATTERN = re.compile(
+    r"^select\((?P<count>[1-9][0-9]*)(?:,\s*(?P<selection>[a-z_]+))?\)$"
+)
+_RULE_CHECKBOX_PATTERN = re.compile(
+    r"^\s*-\s+\[(?P<state>[ xX])\]\s+\*\*(?P<identifier>[^*]+)\*\*"
+)
+_COMPLETION_PATTERN = re.compile(
+    r"^\s*Grading status:\s*\[(?P<state>[ xX])\]"
+)
+_DIGEST_PATTERN = re.compile(
+    r"^\s*<!--\s*RUBRIC-SHA256:\s*(?P<digest>[0-9a-fA-F]{64})\s*-->\s*$"
+)
+_ADDITIONAL_COMMENT_PATTERN = re.compile(
+    r"^\s*-\s+Additional comment:\s*(?P<text>.*)$"
+)
+
+
+def parse_rubric(text: str) -> RubricGroup:
+    """Parse an indented rubric document into a structured rubric tree.
+
+    :param text: Rubric text using the grammar documented in the rubric guide.
+    :return: The root rubric group.
+    :raises ValueError: If indentation, aggregation, rule, or comment syntax is
+        invalid.
+    """
+    entries = _read_entries(text)
+    if not entries:
+        raise ValueError("Rubric is empty.")
+    if entries[0][0] != 0:
+        raise ValueError("The root rubric group must start at indentation 0.")
+
+    root, next_index = _parse_node(entries, 0, 0)
+    if not isinstance(root, RubricGroup):
+        raise ValueError("The root rubric node must be a group.")
+    if next_index != len(entries):
+        line_number = entries[next_index][2]
+        raise ValueError(f"Unexpected rubric content on line {line_number}.")
+    _collect_rule_ids(root)
+    return root
+
+
+def aggregate_deductions(
+    aggregation: Aggregation,
+    deductions: list[Number],
+) -> Number:
+    """Combine child deductions according to a rubric aggregation.
+
+    :param aggregation: The operation and optional cap to apply.
+    :param deductions: Non-negative child deduction amounts.
+    :return: The combined non-negative deduction.
+    :raises ValueError: If a deduction is negative or the aggregation is
+        incomplete or unsupported.
+    """
+    if any(deduction < 0 for deduction in deductions):
+        raise ValueError("Rubric deductions must be non-negative amounts.")
+
+    if aggregation.name == "sum":
+        result: Number = sum(deductions)
+    elif aggregation.name == "select":
+        if aggregation.count is None:
+            raise ValueError("Select aggregation requires a selection count.")
+        if aggregation.selection not in (None, "highest_deduction"):
+            raise ValueError(
+                f"Unsupported selection policy: {aggregation.selection}"
+            )
+        result = sum(sorted(deductions, reverse=True)[: aggregation.count])
+    else:
+        raise ValueError(f"Unsupported aggregation: {aggregation.name}")
+
+    if aggregation.cap is not None:
+        result = min(result, aggregation.cap)
+    return result
+
+
+def calculate_deduction(
+    rubric: RubricGroup,
+    applied_rule_ids: set[str],
+) -> Number:
+    """Calculate a rubric's total deduction from selected leaf rule IDs.
+
+    :param rubric: Root rubric group whose child aggregations define scoring.
+    :param applied_rule_ids: Identifiers of leaf rules found in a submission.
+    :return: The recursively aggregated deduction.
+    :raises ValueError: If an applied identifier is not present in the rubric.
+    """
+    known_rule_ids = _collect_rule_ids(rubric)
+    unknown_rule_ids = applied_rule_ids - known_rule_ids
+    if unknown_rule_ids:
+        unknown = ", ".join(sorted(unknown_rule_ids))
+        raise ValueError(f"Applied rule ID(s) are not in the rubric: {unknown}.")
+
+    def calculate_node(node: RubricNode) -> Number:
+        if isinstance(node, RubricRule):
+            return node.deduction if node.identifier in applied_rule_ids else 0
+        child_deductions = [calculate_node(child) for child in node.children]
+        return aggregate_deductions(node.aggregation, child_deductions)
+
+    return calculate_node(rubric)
+
+
+def evaluate_rubric(
+    rubric: RubricGroup,
+    applied_rule_ids: set[str],
+) -> RubricEvaluation:
+    """Evaluate a completed rubric and retain the selection trace.
+
+    :param rubric: Root rubric group whose aggregations define the deduction.
+    :param applied_rule_ids: Leaf rule identifiers marked by the grader.
+    :return: Deduction, selected rules, and active conditional comments.
+    :raises ValueError: If an applied identifier is not present in the rubric.
+    """
+    known_rule_ids = _collect_rule_ids(rubric)
+    unknown_rule_ids = applied_rule_ids - known_rule_ids
+    if unknown_rule_ids:
+        unknown = ", ".join(sorted(unknown_rule_ids))
+        raise ValueError(f"Applied rule ID(s) are not in the rubric: {unknown}.")
+
+    def evaluate_node(node: RubricNode, selected: bool) -> _NodeEvaluation:
+        if isinstance(node, RubricRule):
+            applied = node.identifier in applied_rule_ids
+            selected_rule = applied and selected
+            raw_deduction = node.deduction if applied else 0
+            effective_deduction = raw_deduction if selected else 0
+            comments = _active_comments(
+                node.identifier,
+                node.comments,
+                applied=applied,
+                selected=selected_rule,
+                any_child_applied=selected_rule,
+            )
+            return _NodeEvaluation(
+                raw_deduction,
+                effective_deduction,
+                frozenset({node.identifier} if selected_rule else set()),
+                comments,
+            )
+
+        raw_children = [evaluate_node(child, True) for child in node.children]
+        child_deductions = [child.raw_deduction for child in raw_children]
+        selected_indices = _selected_child_indices(
+            node.aggregation, child_deductions
+        )
+        effective_children = [
+            evaluate_node(
+                child,
+                selected and (
+                    index in selected_indices
+                    if node.aggregation.name == "select"
+                    else True
+                ),
+            )
+            for index, child in enumerate(node.children)
+        ]
+        raw_deduction = aggregate_deductions(node.aggregation, child_deductions)
+        selected_child_applied = any(
+            child_deductions[index] > 0 for index in selected_indices
+        )
+        comments = _active_comments(
+            node.title,
+            node.comments,
+            applied=raw_deduction > 0,
+            selected=selected and raw_deduction > 0,
+            any_child_applied=selected and selected_child_applied,
+        )
+        nested_comments = tuple(
+            comment for child in effective_children for comment in child.comments
+        )
+        selected_rule_ids = frozenset(
+            rule_id
+            for child in effective_children
+            for rule_id in child.selected_rule_ids
+        )
+        return _NodeEvaluation(
+            raw_deduction,
+            raw_deduction if selected else 0,
+            selected_rule_ids,
+            comments + nested_comments,
+        )
+
+    result = evaluate_node(rubric, True)
+    return RubricEvaluation(
+        result.effective_deduction,
+        frozenset(applied_rule_ids),
+        result.selected_rule_ids,
+        result.comments,
+    )
+
+
+def parse_completed_checklist(text: str) -> CompletedRubricChecklist:
+    """Parse grader selections and notes from an editable Markdown checklist.
+
+    :param text: Completed checklist text generated by this module.
+    :return: Applied rules, additional comments, notes, and metadata.
+    :raises ValueError: If a rule is selected more than once or a comment field
+        is malformed.
+    """
+    applied_rule_ids: set[str] = set()
+    listed_rule_ids: set[str] = set()
+    additional_comments: dict[str, str] = {}
+    complete = False
+    rubric_digest: str | None = None
+    overall_lines: list[str] = []
+    in_overall_notes = False
+    current_rule: str | None = None
+    active_comment_rule: str | None = None
+    for raw_line in text.splitlines():
+        digest_match = _DIGEST_PATTERN.match(raw_line)
+        if digest_match:
+            rubric_digest = digest_match.group("digest").lower()
+
+        completion_match = _COMPLETION_PATTERN.match(raw_line)
+        if completion_match:
+            complete = completion_match.group("state").lower() == "x"
+
+        rule_match = _RULE_CHECKBOX_PATTERN.match(raw_line)
+        if rule_match:
+            identifier = rule_match.group("identifier").strip()
+            if identifier in listed_rule_ids:
+                raise ValueError(f"Rubric rule '{identifier}' is listed more than once.")
+            listed_rule_ids.add(identifier)
+            if rule_match.group("state").lower() == "x":
+                applied_rule_ids.add(identifier)
+            current_rule = identifier
+            active_comment_rule = None
+
+        if raw_line.strip().casefold() == "## overall ta notes":
+            in_overall_notes = True
+            current_rule = None
+            active_comment_rule = None
+            continue
+
+        comment_match = _ADDITIONAL_COMMENT_PATTERN.match(raw_line)
+        if comment_match:
+            if active_comment_rule is not None:
+                raise ValueError(
+                    f"Rubric rule '{active_comment_rule}' has more than one "
+                    "additional comment field."
+                )
+            if current_rule is None:
+                raise ValueError("Additional comment is not attached to a rubric rule.")
+            identifier = current_rule
+            value = comment_match.group("text").strip()
+            additional_comments[identifier] = "" if _is_placeholder(value) else value
+            active_comment_rule = identifier
+            continue
+
+        if active_comment_rule is not None:
+            stripped = raw_line.strip()
+            if stripped and not stripped.startswith(("-", "#", "<!--")):
+                additional_comments[active_comment_rule] += (
+                    "\n" if additional_comments[active_comment_rule] else ""
+                ) + stripped
+                continue
+            active_comment_rule = None
+
+        if in_overall_notes:
+            stripped = raw_line.strip()
+            if stripped and not stripped.startswith("<!--"):
+                overall_lines.append(raw_line.rstrip())
+
+    overall_notes = "\n".join(overall_lines).strip()
+    return CompletedRubricChecklist(
+        frozenset(applied_rule_ids),
+        additional_comments,
+        overall_notes,
+        complete,
+        rubric_digest,
+    )
+
+
+def render_rubric_guidance(text: str, source_path: str) -> str:
+    """Render master rubric comments and rules as linked Markdown guidance.
+
+    :param text: Rubric text in the documented indented grammar.
+    :param source_path: Relative path from the guidance file to the source
+        rubric.
+    :return: Markdown containing headings for stable checklist links.
+    :raises ValueError: If text is not a valid rubric.
+    """
+    rubric = parse_rubric(text)
+    lines = [
+        "<!-- GENERATED RUBRIC GUIDANCE: EDIT THE SOURCE RUBRIC INSTEAD. -->",
+        "# Rubric Guidance",
+        f"> Source rubric: [{source_path}]({quote(source_path, safe='/#._-')})",
+        "",
+    ]
+    _render_guidance_group(rubric, lines, 2)
+    return "\n".join(lines) + "\n"
+
+
+def render_rubric_checklist(
+    text: str,
+    guidance_path: str,
+    student_name: str = "",
+    rubric_digest: str | None = None,
+) -> str:
+    """Render an editable per-submission Markdown grading checklist.
+
+    :param text: Rubric text in the documented indented grammar.
+    :param guidance_path: Relative path from the checklist to rubric guidance.
+    :param student_name: Optional display name shown in the checklist heading.
+    :param rubric_digest: Optional SHA-256 digest used to detect stale records.
+    :return: Markdown checklist containing links, checkboxes, and note fields.
+    :raises ValueError: If text is not a valid rubric.
+    """
+    rubric = parse_rubric(text)
+    title = "# Rubric Checklist"
+    if student_name:
+        title += f" — {student_name}"
+    guidance_url = quote(guidance_path, safe="/#._-~")
+    lines = [
+        "<!-- GENERATED RUBRIC CHECKLIST: RULES COME FROM THE SOURCE RUBRIC. -->",
+    ]
+    if rubric_digest:
+        lines.append(f"<!-- RUBRIC-SHA256: {rubric_digest} -->")
+    lines.extend([
+        title,
+        "",
+        "> Editable per-submission grading record. Check the rules that apply and",
+        "> add student-specific details in the additional-comment fields.",
+        ">",
+        f"> [Rubric guidance]({guidance_url})",
+        "",
+        "Student: ____________________________________",
+        "Submission: _________________________________",
+        "Grading status: [ ] complete",
+        "",
+    ])
+    _render_checklist_group(rubric, lines, 0, guidance_url, root=True)
+    lines.extend([
+        "## Overall TA Notes",
+        "",
+        "<!-- Add submission-level notes that do not belong to one specific rule. -->",
+        "",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def render_compiled_comments(
+    rubric_text: str,
+    checklist: CompletedRubricChecklist,
+    student_name: str,
+    checklist_path: str,
+    guidance_path: str,
+) -> str:
+    """Compile active rubric comments and TA notes for one submission.
+
+    :param rubric_text: Authoritative rubric text.
+    :param checklist: Parsed completed checklist record.
+    :param student_name: Display name used in the output heading.
+    :param checklist_path: Relative or display path to the checklist.
+    :param guidance_path: Relative or display path to rubric guidance.
+    :return: Markdown containing deduction evidence and compiled comments.
+    :raises ValueError: If the checklist contains an unknown rule identifier.
+    """
+    rubric = parse_rubric(rubric_text)
+    evaluation = evaluate_rubric(rubric, set(checklist.applied_rule_ids))
+    rules = _rule_map(rubric)
+    lines = [
+        f"# Rubric Comments — {student_name}",
+        "",
+        f"Checklist: [{checklist_path}]({quote(checklist_path, safe='/#._-')})  ",
+        f"Guidance: [{guidance_path}]({quote(guidance_path, safe='/#._-')})  ",
+        f"Calculated rubric deduction (audit only): {_format_number(evaluation.deduction)}",
+        "",
+        "## Applied Rules",
+        "",
+    ]
+    if not checklist.applied_rule_ids:
+        lines.append("No deduction rules were selected.")
+    else:
+        for identifier, rule in rules.items():
+            if identifier not in checklist.applied_rule_ids:
+                continue
+            selected = "selected" if identifier in evaluation.selected_rule_ids else "not selected by aggregation"
+            lines.append(
+                f"- **{identifier}** — {rule.title}; deduct "
+                f"`{_format_number(rule.deduction)}` ({selected})"
+            )
+
+    lines.extend(["", "## Generated Comments", ""])
+    if not evaluation.comments:
+        lines.append("No conditional rubric comments were activated.")
+    else:
+        for comment in evaluation.comments:
+            lines.append(f"### {comment.owner} — `{comment.condition}`")
+            lines.extend(f"> {line}" for line in comment.lines)
+            lines.append("")
+
+    extra_comments = [
+        (identifier, comment)
+        for identifier, comment in checklist.additional_comments.items()
+        if comment.strip()
+    ]
+    lines.extend(["## Additional Comments", ""])
+    if not extra_comments:
+        lines.append("No rule-specific additional comments were entered.")
+    else:
+        for identifier, comment in extra_comments:
+            lines.append(f"### {identifier}")
+            lines.extend(comment.splitlines())
+            lines.append("")
+
+    lines.extend(["## Overall TA Notes", ""])
+    lines.append(checklist.overall_notes or "No overall TA notes were entered.")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _active_comments(
+    owner: str,
+    comments: list[RubricComment],
+    *,
+    applied: bool,
+    selected: bool,
+    any_child_applied: bool,
+) -> tuple[EvaluatedRubricComment, ...]:
+    """Return conditional comments whose evaluation predicates are true.
+
+    :param owner: Rule identifier or group title owning the comments.
+    :param comments: Conditional comments attached to the owner.
+    :param applied: Whether the owner or rule was applied.
+    :param selected: Whether the owner contributed after aggregation.
+    :param any_child_applied: Whether an included child contributed.
+    :return: Active comments in source order.
+    """
+    active: list[EvaluatedRubricComment] = []
+    conditions = {
+        "applied": applied,
+        "selected": selected,
+        "any_child_applied": any_child_applied,
+    }
+    for comment in comments:
+        if conditions[comment.condition]:
+            active.append(EvaluatedRubricComment(owner, comment.condition, comment.lines))
+    return tuple(active)
+
+
+def _selected_child_indices(
+    aggregation: Aggregation,
+    deductions: list[Number],
+) -> set[int]:
+    """Return child positions retained by a group's aggregation.
+
+    :param aggregation: Group aggregation controlling child selection.
+    :param deductions: Raw child deductions in source order.
+    :return: Positions contributing to the selected-rule trace.
+    """
+    if aggregation.name == "sum":
+        return set(range(len(deductions)))
+    count = aggregation.count or 0
+    return set(sorted(range(len(deductions)), key=lambda index: deductions[index], reverse=True)[:count])
+
+
+def _format_number(value: Number) -> str:
+    """Format an integer or decimal rubric amount without trailing zeroes.
+
+    :param value: Numeric rubric amount to format.
+    :return: Human-readable numeric text.
+    """
+    return f"{value:g}"
+
+
+def _is_placeholder(value: str) -> bool:
+    """Identify an untouched underline placeholder in a checklist field.
+
+    :param value: Field text extracted from a Markdown checklist.
+    :return: Whether the text contains only spaces and underscores.
+    """
+    return bool(value) and set(value) <= {"_", " "}
+
+
+def _rule_map(group: RubricGroup) -> dict[str, RubricRule]:
+    """Return leaf rubric rules in document order keyed by stable identifier.
+
+    :param group: Root rubric group to traverse.
+    :return: Mapping of rule identifiers to their rule definitions.
+    """
+    result: dict[str, RubricRule] = {}
+    for child in group.children:
+        if isinstance(child, RubricRule):
+            result[child.identifier] = child
+        else:
+            result.update(_rule_map(child))
+    return result
+
+
+def _markdown_anchor(value: str) -> str:
+    """Convert a heading value into a stable lowercase Markdown anchor.
+
+    :param value: Heading or identifier to convert.
+    :return: Lowercase dash-separated anchor text.
+    """
+    anchor = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
+    return anchor or "rubric"
+
+
+def _render_guidance_group(
+    group: RubricGroup,
+    output: list[str],
+    heading_level: int,
+) -> None:
+    """Append one group and its comments to the guidance document.
+
+    :param group: Group to render.
+    :param output: Mutable Markdown output lines.
+    :param heading_level: Markdown heading level for the group.
+    """
+    level = "#" * min(heading_level, 6)
+    output.extend([
+        f"{level} {group.title}",
+        f"**Aggregation:** `{group.aggregation.display()}`",
+        "",
+    ])
+    _render_guidance_comments(group.comments, output)
+    for child in group.children:
+        if isinstance(child, RubricGroup):
+            _render_guidance_group(child, output, heading_level + 1)
+        else:
+            rule_level = "#" * min(heading_level + 1, 6)
+            output.extend([
+                f"{rule_level} {child.identifier}",
+                f"**{child.title}** — deduct `{_format_number(child.deduction)}`.",
+                "",
+            ])
+            _render_guidance_comments(child.comments, output)
+
+
+def _render_guidance_comments(
+    comments: list[RubricComment],
+    output: list[str],
+) -> None:
+    """Append conditional comment templates to the guidance document.
+
+    :param comments: Conditional comments to render.
+    :param output: Mutable Markdown output lines.
+    """
+    for comment in comments:
+        output.append(f"When `{comment.condition}`:")
+        output.extend(f"> {line}" for line in comment.lines)
+        output.append("")
+
+
+def _render_checklist_group(
+    group: RubricGroup,
+    output: list[str],
+    depth: int,
+    guidance_url: str,
+    *,
+    root: bool = False,
+) -> None:
+    """Append one rubric group and editable rule fields to a checklist.
+
+    :param group: Group to render.
+    :param output: Mutable Markdown output lines.
+    :param depth: Nested list depth for the group.
+    :param guidance_url: Relative URL to the master guidance document.
+    :param root: Whether this is the root group heading.
+    """
+    anchor = _markdown_anchor(group.title)
+    if root:
+        output.extend([
+            f"## {group.title}",
+            "",
+            f"- [Rubric guidance]({guidance_url}#{anchor})",
+            "",
+        ])
+        child_depth = 0
+    else:
+        indentation = "  " * depth
+        output.extend([
+            f"{indentation}- **{group.title}** — `{group.aggregation.display()}`",
+            f"{indentation}  - [Rubric guidance]({guidance_url}#{anchor})",
+        ])
+        if group.aggregation.name == "select" and group.aggregation.count is not None:
+            output.append(
+                f"{indentation}  - Select at most {group.aggregation.count} applicable rule(s)."
+            )
+        output.append("")
+        child_depth = depth + 1
+
+    for child in group.children:
+        if isinstance(child, RubricGroup):
+            _render_checklist_group(child, output, child_depth, guidance_url)
+            continue
+        indentation = "  " * child_depth
+        rule_anchor = _markdown_anchor(child.identifier)
+        output.extend([
+            f"{indentation}- [ ] **{child.identifier}** {child.title} — "
+            f"deduct `{_format_number(child.deduction)}`",
+            f"{indentation}  - [Rubric guidance]({guidance_url}#{rule_anchor})",
+            f"{indentation}  - Additional comment: ________________________________________",
+            "",
+        ])
+
+
+def _collect_rule_ids(group: RubricGroup) -> set[str]:
+    """Collect all leaf rule identifiers below a rubric group.
+
+    :param group: Group whose descendants should be inspected.
+    :return: The set of rule identifiers found below the group.
+    :raises ValueError: If an identifier appears more than once.
+    """
+    identifiers: set[str] = set()
+    for child in group.children:
+        if isinstance(child, RubricRule):
+            if child.identifier in identifiers:
+                raise ValueError(f"Duplicate rubric rule ID: {child.identifier}.")
+            identifiers.add(child.identifier)
+        else:
+            child_identifiers = _collect_rule_ids(child)
+            duplicates = identifiers.intersection(child_identifiers)
+            if duplicates:
+                duplicate = ", ".join(sorted(duplicates))
+                raise ValueError(f"Duplicate rubric rule ID(s): {duplicate}.")
+            identifiers.update(child_identifiers)
+    return identifiers
+
+
+def _read_entries(text: str) -> list[tuple[int, str, int]]:
+    """Read non-empty rubric lines and validate their indentation.
+
+    :param text: Raw rubric text to inspect.
+    :return: Tuples containing indentation, content, and one-based line number.
+    :raises ValueError: If a line contains tabs or invalid indentation.
+    """
+    entries: list[tuple[int, str, int]] = []
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+        if not raw_line.strip():
+            continue
+        if "\t" in raw_line:
+            raise ValueError(f"Tabs are not allowed on rubric line {line_number}.")
+        indentation = len(raw_line) - len(raw_line.lstrip(" "))
+        if indentation % _INDENT_WIDTH:
+            raise ValueError(
+                f"Rubric indentation on line {line_number} must use two-space levels."
+            )
+        entries.append((indentation, raw_line.strip(), line_number))
+    return entries
+
+
+def _parse_node(
+    entries: list[tuple[int, str, int]],
+    index: int,
+    expected_indent: int,
+) -> tuple[RubricNode, int]:
+    """Parse one group or rule and its indented children.
+
+    :param entries: Non-empty rubric entries with indentation metadata.
+    :param index: Index of the node to parse.
+    :param expected_indent: Required indentation for the node.
+    :return: The parsed node and the next unconsumed entry index.
+    :raises ValueError: If the node or any child has invalid syntax.
+    """
+    indentation, content, line_number = entries[index]
+    if indentation != expected_indent:
+        raise ValueError(
+            f"Expected indentation {expected_indent} on rubric line {line_number}; "
+            f"found {indentation}."
+        )
+
+    if content.startswith(_GROUP_PREFIX):
+        node: RubricNode = _parse_group_header(content, line_number)
+    elif content.startswith(_RULE_PREFIX):
+        node = _parse_rule_header(content, line_number)
+    else:
+        raise ValueError(
+            f"Rubric line {line_number} must begin with 'group:' or 'rule:'."
+        )
+
+    index += 1
+    while index < len(entries) and entries[index][0] > expected_indent:
+        child_indent, child_content, child_line = entries[index]
+        if child_indent != expected_indent + _INDENT_WIDTH:
+            raise ValueError(
+                f"Rubric line {child_line} skips an indentation level."
+            )
+        if child_content.startswith(_COMMENT_PREFIX):
+            comment, index = _parse_comment(entries, index, child_indent)
+            node.comments.append(comment)
+            continue
+        if not isinstance(node, RubricGroup):
+            raise ValueError(
+                f"Rule '{node.identifier}' cannot contain nested rubric nodes "
+                f"on line {child_line}."
+            )
+        child, index = _parse_node(entries, index, child_indent)
+        node.children.append(child)
+
+    if isinstance(node, RubricGroup) and not node.children:
+        raise ValueError(f"Group '{node.title}' has no child rules.")
+    return node, index
+
+
+def _parse_group_header(content: str, line_number: int) -> RubricGroup:
+    """Parse a group declaration into a rubric group.
+
+    :param content: Stripped group declaration text.
+    :param line_number: Source line used in validation errors.
+    :return: A rubric group without children.
+    :raises ValueError: If the declaration is malformed.
+    """
+    payload = content[len(_GROUP_PREFIX):].strip()
+    if "|" not in payload:
+        raise ValueError(
+            f"Group on rubric line {line_number} must include "
+            "'title | aggregation'."
+        )
+    title, aggregation_text = (part.strip() for part in payload.split("|", 1))
+    if not title:
+        raise ValueError(f"Group on rubric line {line_number} has no title.")
+    return RubricGroup(title, _parse_aggregation(aggregation_text, line_number))
+
+
+def _parse_rule_header(content: str, line_number: int) -> RubricRule:
+    """Parse a leaf rule declaration into a rubric rule.
+
+    :param content: Stripped rule declaration text.
+    :param line_number: Source line used in validation errors.
+    :return: A rubric rule without comments.
+    :raises ValueError: If the declaration is malformed.
+    """
+    payload = content[len(_RULE_PREFIX):].strip()
+    parts = [part.strip() for part in payload.split("|")]
+    if len(parts) != 3 or not all(parts):
+        raise ValueError(
+            f"Rule on rubric line {line_number} must use "
+            "'id | title | deduction=N'."
+        )
+    identifier, title, deduction_text = parts
+    if not deduction_text.startswith("deduction="):
+        raise ValueError(
+            f"Rule on rubric line {line_number} must declare deduction=N."
+        )
+    deduction = _parse_number(deduction_text[len("deduction="):], line_number)
+    return RubricRule(identifier, title, deduction)
+
+
+def _parse_aggregation(text: str, line_number: int) -> Aggregation:
+    """Parse a group aggregation expression.
+
+    :param text: Aggregation expression such as sum(cap=20).
+    :param line_number: Source line used in validation errors.
+    :return: The parsed aggregation.
+    :raises ValueError: If the expression is unsupported or malformed.
+    """
+    if text == "sum":
+        return Aggregation("sum")
+    cap_match = _CAP_PATTERN.fullmatch(text)
+    if cap_match:
+        return Aggregation(
+            "sum",
+            cap=_parse_number(cap_match.group("cap"), line_number),
+        )
+    select_match = _SELECT_PATTERN.fullmatch(text)
+    if select_match:
+        selection = select_match.group("selection") or "highest_deduction"
+        if selection != "highest_deduction":
+            raise ValueError(
+                f"Unsupported selection policy '{selection}' on line {line_number}."
+            )
+        return Aggregation(
+            "select",
+            count=int(select_match.group("count")),
+            selection=selection,
+        )
+    raise ValueError(f"Unsupported aggregation '{text}' on line {line_number}.")
+
+
+def _parse_number(text: str, line_number: int) -> Number:
+    """Parse a non-negative integer or decimal rubric amount.
+
+    :param text: Numeric text to parse.
+    :param line_number: Source line used in validation errors.
+    :return: The parsed integer or floating-point amount.
+    :raises ValueError: If the text is not a valid non-negative number.
+    """
+    try:
+        value: Number = int(text) if text.isdigit() else float(text)
+    except ValueError as error:
+        raise ValueError(
+            f"Invalid numeric value '{text}' on line {line_number}."
+        ) from error
+    if value < 0:
+        raise ValueError(f"Numeric value on line {line_number} cannot be negative.")
+    return value
+
+
+def _parse_comment(
+    entries: list[tuple[int, str, int]],
+    index: int,
+    expected_indent: int,
+) -> tuple[RubricComment, int]:
+    """Parse a conditional comment and its hash-prefixed text lines.
+
+    :param entries: Non-empty rubric entries with indentation metadata.
+    :param index: Index of the comment_if declaration.
+    :param expected_indent: Indentation of the declaration.
+    :return: The parsed comment and the next unconsumed entry index.
+    :raises ValueError: If the condition or comment text is malformed.
+    """
+    _, content, line_number = entries[index]
+    condition = content[len(_COMMENT_PREFIX):].strip()
+    if condition not in {"applied", "selected", "any_child_applied"}:
+        raise ValueError(
+            f"Unsupported comment condition '{condition}' on line {line_number}."
+        )
+
+    index += 1
+    comment_lines: list[str] = []
+    while index < len(entries) and entries[index][0] > expected_indent:
+        indentation, comment_text, comment_line = entries[index]
+        if indentation != expected_indent + _INDENT_WIDTH:
+            raise ValueError(
+                f"Comment text on line {comment_line} must be one level below "
+                "comment_if."
+            )
+        if not comment_text.startswith("#"):
+            raise ValueError(
+                f"Comment text on line {comment_line} must start with '#'."
+            )
+        comment_lines.append(comment_text[1:].lstrip())
+        index += 1
+    if not comment_lines:
+        raise ValueError(
+            f"Comment condition on line {line_number} has no hash-text."
+        )
+    return RubricComment(condition, tuple(comment_lines)), index
+
+
+def _render_group(
+    group: RubricGroup,
+    output: list[str],
+    depth: int,
+    *,
+    root: bool = False,
+) -> None:
+    """Append one group and its descendants to Markdown output.
+
+    :param group: Group to render.
+    :param output: Mutable output lines receiving Markdown text.
+    :param depth: Current Markdown list indentation depth.
+    :param root: Whether the group is the document's root heading.
+    """
+    code_marker = chr(96)
+    if root:
+        output.append(
+            f"# {group.title} — {code_marker}{group.aggregation.display()}"
+            f"{code_marker}"
+        )
+    else:
+        output.append(
+            f"{'  ' * depth}- **{group.title}** — "
+            f"{code_marker}{group.aggregation.display()}{code_marker}"
+        )
+    _render_comments(group.comments, output, depth + (0 if root else 1))
+    child_depth = depth if root else depth + 1
+    for child in group.children:
+        if isinstance(child, RubricGroup):
+            _render_group(child, output, child_depth)
+        else:
+            indentation = "  " * child_depth
+            output.append(
+                f"{indentation}- [ ] **{child.identifier}** {child.title} "
+                f"— deduct {code_marker}{child.deduction:g}{code_marker}"
+            )
+            _render_comments(child.comments, output, child_depth + 1)
+
+
+def _render_comments(
+    comments: list[RubricComment],
+    output: list[str],
+    depth: int,
+) -> None:
+    """Append conditional comment templates to Markdown output.
+
+    :param comments: Comment declarations attached to one rubric node.
+    :param output: Mutable output lines receiving Markdown text.
+    :param depth: List indentation depth for the comment entries.
+    """
+    indentation = "  " * depth
+    for comment in comments:
+        output.append(
+            f"{indentation}- _Comment if "
+            f"{chr(96)}{comment.condition}{chr(96)}:_"
+        )
+        for line in comment.lines:
+            output.append(f"{indentation}  - {line}")

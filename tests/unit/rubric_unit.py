@@ -1,0 +1,150 @@
+"""Tests for structured rubric parsing, aggregation, and rendering."""
+
+import unittest
+
+from core.rubric import (
+    Aggregation,
+    RubricGroup,
+    aggregate_deductions,
+    calculate_deduction,
+    evaluate_rubric,
+    parse_completed_checklist,
+    parse_rubric,
+    render_compiled_comments,
+    render_rubric_checklist,
+    render_rubric_guidance,
+)
+
+
+RUBRIC_TEXT = """\
+group: Overall Program Output | sum(cap=50)
+  comment_if: any_child_applied
+    # The overall program output incurred one or more deductions.
+  group: Test Cases Failed | sum
+    rule: TC-01 | Test case 1 fails | deduction=10
+      comment_if: applied
+        # Expected {expected}; observed {actual}.
+  group: Output Format | sum(cap=20)
+    group: Format Conflict | select(1, highest_deduction)
+      rule: OF-01 | Missing component | deduction=2
+      rule: OF-02 | Wrong value | deduction=1
+"""
+
+
+class RubricTests(unittest.TestCase):
+    """Verify the structured rubric grammar and checklist renderer."""
+
+    def test_parse_preserves_groups_rules_and_comments(self) -> None:
+        """Parse the example tree with its aggregation and comment metadata."""
+        rubric = parse_rubric(RUBRIC_TEXT)
+
+        self.assertEqual(rubric.title, "Overall Program Output")
+        self.assertEqual(rubric.aggregation, Aggregation("sum", cap=50))
+        self.assertEqual(len(rubric.comments), 1)
+        self.assertIsInstance(rubric.children[0], RubricGroup)
+        self.assertEqual(rubric.children[0].title, "Test Cases Failed")
+
+    def test_aggregate_applies_caps_after_summing(self) -> None:
+        """Limit a capped sum only after all applicable deductions are added."""
+        aggregation = Aggregation("sum", cap=20)
+
+        self.assertEqual(aggregate_deductions(aggregation, [10, 10, 5]), 20)
+
+    def test_select_chooses_the_largest_allowed_deductions(self) -> None:
+        """Apply only the configured number of mutually exclusive rules."""
+        aggregation = Aggregation(
+            "select",
+            count=1,
+            selection="highest_deduction",
+        )
+
+        self.assertEqual(aggregate_deductions(aggregation, [1, 3, 2]), 3)
+
+    def test_calculate_deduction_composes_nested_caps_and_selection(self) -> None:
+        """Apply the parent cap after combining test and format deductions."""
+        rubric = parse_rubric(RUBRIC_TEXT)
+
+        self.assertEqual(
+            calculate_deduction(rubric, {"TC-01", "OF-01", "OF-02"}),
+            12,
+        )
+
+    def test_render_guidance_and_editable_checklist(self) -> None:
+        """Render linked guidance and an editable per-submission record."""
+        guidance = render_rubric_guidance(
+            RUBRIC_TEXT,
+            "rubric.txt",
+        )
+        checklist = render_rubric_checklist(
+            RUBRIC_TEXT,
+            "../../references/rubric-comments.md",
+            "Ada Lovelace",
+            "a" * 64,
+        )
+
+        self.assertIn("# Rubric Guidance", guidance)
+        self.assertIn("When `applied`:", guidance)
+        self.assertIn("# Rubric Checklist — Ada Lovelace", checklist)
+        self.assertIn("<!-- RUBRIC-SHA256: " + "a" * 64 + " -->", checklist)
+        self.assertIn("[Rubric guidance](../../references/rubric-comments.md#of-01)", checklist)
+        self.assertIn("[ ] **OF-01** Missing component", checklist)
+        self.assertIn("Additional comment: ________________________________________", checklist)
+        self.assertIn("## Overall TA Notes", checklist)
+
+    def test_parse_completed_checklist_and_compile_comments(self) -> None:
+        """Parse checked rules and compile active plus grader-entered comments."""
+        checklist = render_rubric_checklist(
+            RUBRIC_TEXT,
+            "../../references/rubric-comments.md",
+            "Ada Lovelace",
+            "a" * 64,
+        )
+        checklist = (
+            checklist.replace("Grading status: [ ]", "Grading status: [x]")
+            .replace("[ ] **TC-01**", "[x] **TC-01**")
+            .replace("[ ] **OF-01**", "[x] **OF-01**")
+            .replace(
+                "Additional comment: ________________________________________",
+                "Additional comment: observed wrong value",
+                1,
+            )
+            .replace(
+                "<!-- Add submission-level notes that do not belong to one specific rule. -->",
+                "<!-- Add submission-level notes that do not belong to one specific rule. -->\nFinal review complete.",
+            )
+        )
+        parsed = parse_completed_checklist(checklist)
+        self.assertTrue(parsed.complete)
+        self.assertEqual(parsed.applied_rule_ids, {"TC-01", "OF-01"})
+        self.assertEqual(parsed.additional_comments["TC-01"], "observed wrong value")
+        self.assertEqual(parsed.overall_notes, "Final review complete.")
+
+        evaluation = evaluate_rubric(parse_rubric(RUBRIC_TEXT), set(parsed.applied_rule_ids))
+        self.assertEqual(evaluation.deduction, 12)
+        self.assertEqual(evaluation.selected_rule_ids, {"TC-01", "OF-01"})
+        compiled = render_compiled_comments(
+            RUBRIC_TEXT, parsed, "Ada Lovelace", "checklist.md", "guidance.md"
+        )
+        self.assertIn("observed wrong value", compiled)
+        self.assertIn("Final review complete.", compiled)
+        self.assertNotIn("OF-02 —", compiled)
+
+    def test_select_evaluation_retains_only_selected_rule_comments(self) -> None:
+        """Use the highest selected deduction when mutually exclusive rules overlap."""
+        rubric = parse_rubric(RUBRIC_TEXT)
+        evaluation = evaluate_rubric(rubric, {"OF-01", "OF-02"})
+
+        self.assertEqual(evaluation.deduction, 2)
+        self.assertEqual(evaluation.selected_rule_ids, {"OF-01"})
+
+    def test_rejects_invalid_comment_text(self) -> None:
+        """Reject a comment block that omits the required hash marker."""
+        invalid = """\
+group: Root | sum
+  rule: R-01 | An issue | deduction=1
+    comment_if: applied
+      Missing hash marker
+"""
+
+        with self.assertRaisesRegex(ValueError, "must start with '#'"):
+            parse_rubric(invalid)

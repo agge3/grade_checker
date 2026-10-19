@@ -286,10 +286,39 @@ supported.
 
 See [the two-import, two-report example](docs/examples/RUN_HISTORY_SCENARIO.md).
 
+### Manual rubric workflow
+
+Generate one editable Markdown checklist per submission from the authoritative
+rubric:
+
+```bash
+python3 main.py generate-rubric-checklists \
+  --workspace grading-workspaces/milestone2 \
+  --rubric grading-workspaces/milestone2/references/rubric.txt
+```
+
+The command writes reusable guidance to
+`references/rubric-comments.md` and checklists to
+`students/<submission>/rubric-checklist.md`. Graders check the applicable
+rules, add submission-specific comments, and finish the `Grading status`
+marker. Existing checklists are preserved unless `--overwrite` is supplied.
+
+After all graders finish, compile the comments for every student:
+
+```bash
+python3 main.py generate-comments \
+  --workspace grading-workspaces/milestone2 \
+  --rubric grading-workspaces/milestone2/references/rubric.txt
+```
+
+This creates `comments.md` at the workspace root. Compilation rejects
+unfinished checklists or checklists generated from a changed rubric unless the
+corresponding `--allow-incomplete` or `--allow-stale-rubric` option is supplied.
+
 ### Submission report contents
 
 Each `students/<submission>/` directory contains `src-files/`, metadata,
-reports, logs, notes, and overrides for that student.
+reports, logs, a rubric checklist, and optional overrides for that student.
 
 The reporter compares captured student stdout with the first TA-provided
 output reference in `references/teacher/`. The summary records whether it is
@@ -339,22 +368,22 @@ The general index command accepts one or more file or directory paths relative
 to each student's directory:
 
 ```bash
-python3 main.py generate-index notes.md \
+python3 main.py generate-index rubric-checklist.md \
   --workspace grading-workspaces/milestone2
 ```
 
 It can also be supplied with `--file` (or `--filepath`). With no filepath, the
 interactive command offers standard report files (`report.txt`, both logs,
-`notes.md`, and `overrides.json`), directories found in student submissions
+`rubric-checklist.md`, and `overrides.json`), directories found in student submissions
 (such as `src-files/` and `uml-diagrams/`), and configured required student
 submission files. Required student files are linked from each student's
 `src-files/` directory.
 Repeat `--file` to index multiple paths in one directory. For a multi-file
-index, links use names such as `student01-notes.md` and
+index, links use names such as `student01-rubric-checklist.md` and
 `student01-overrides.json` so the targets remain distinct. The default output
 directory for a multi-file index is `index/`.
 Pass `--group-by-submission` to put those links under directories instead,
-such as `index/student01/notes.md` and `index/student01/overrides.json`.
+such as `index/student01/rubric-checklist.md` and `index/student01/overrides.json`.
 The directory name follows `--name-by identifier` or `--name-by mapped`.
 When selecting files interactively, grouping is asked in its own prompt before
 the mapped-name and extension options.
@@ -432,15 +461,17 @@ to the primary workspace. In the interactive workflow, available sibling
 workspaces are selected with an arrow-key multi-select; a custom path can also
 be entered.
 
-Each submission report directory includes a guided `notes.md` for TA-written
-observations. Its title identifies the mapped student name and milestone when
-the notes are created. Its instructional template is a collapsed info callout.
+Each submission report directory includes an editable `rubric-checklist.md` for
+the grader's manual rule checks, rule-specific additional comments, and overall
+TA notes. The checklist links to `references/rubric-comments.md`, which is
+generated from the authoritative rubric and contains reusable comment templates.
 The generated `report.txt` contains automated findings and
 evidence, including file-header, configured-method, and method-documentation details, GTest/extra-credit
 configuration status, and output-check status. Full build and runtime output
 remain available in the linked log files.
-Manual notes should go in `notes.md`, while structured corrections belong in
-`overrides.json`.
+Run `generate-comments` after all checklists are complete to compile comments
+for every student into the workspace-level `comments.md`. Structured corrections
+belong in `overrides.json`.
 
 Console output and reports show the absolute workspace path once as a path
 prefix; paths inside the workspace are then displayed as `<workspace-path>/...`.
@@ -488,6 +519,7 @@ python -m tests.unit.shell_unit # Specific example
                    Windows to call bash scripts.
     * `file_processor.py` - Iterator for different file collections.
     * `grader.py` - Main driver for Grade Checker; handles "grading".
+    * `rubric.py` - Parses structured deduction rubrics and renders checklists.
     * `reporter2.py` - Aggregates build and grading results and writes reports.
     * `new_fetch.py` - Incomplete alternative fetcher retained for experiments.
   * `tools`
@@ -514,6 +546,11 @@ configuration model, file layout, and current implementation boundaries.
 See [docs/GRADING_WORKFLOW.md](docs/GRADING_WORKFLOW.md) for the grading
 context, TA workflow, application requirements, edge cases, and open design
 decisions.
+
+See [docs/RUBRIC_GRAMMAR.md](docs/RUBRIC_GRAMMAR.md) for the structured manual
+deduction rubric grammar, aggregation rules, conditional comments, and
+generated checklist workflow. The example source rubric, linked guidance, and
+editable per-submission checklist are in [docs/examples](docs/examples).
 
 ## TODO
  * m3 onwards has a master _milestoneX.json schema change to allow for multiple
