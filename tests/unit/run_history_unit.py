@@ -147,7 +147,16 @@ class RunHistoryTests(unittest.TestCase):
             ).hexdigest())
             self.assertEqual(records[1]["options"]["skip_code_analyzer"], True)
             self.assertIn("bob_102", (manifests[0].parent / "summary.md").read_text())
-            self.assertNotIn("bob_102", (workspace / "import-summary.md").read_text())
+            import_summary = (workspace / "import-summary.md").read_text()
+            self.assertIn("alice_101", import_summary)
+            self.assertIn("bob_102", import_summary)
+            self.assertIn("carol_103", import_summary)
+            import_state = json.loads((workspace / "import-state.json").read_text())
+            self.assertEqual(
+                [row["submission"] for row in import_state["rows"]],
+                ["alice_101", "bob_102", "carol_103"],
+            )
+            self.assertEqual(len(import_state["history"]), 2)
             state = json.loads((workspace / "report-state.json").read_text())
             self.assertEqual([row["submission"] for row in state["rows"]], [
                 "alice_101", "bob_102", "carol_103",

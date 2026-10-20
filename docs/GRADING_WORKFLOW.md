@@ -313,6 +313,7 @@ workspace/
       student file overlaid on the template
       build/
   import-summary.md
+  import-state.json
   report-summary.md
   report-state.json
   similarity-report.txt
@@ -461,8 +462,9 @@ diagnostic content rather than stopping the report. The
 workspace-level `references/rubric-comments.md` contains generated reusable
 guidance, while `comments.md` is the latest compiled comments document. The cohort-level
 `similarity-report.txt` is stored at the workspace root. The cumulative
-`report-summary.md` retains the latest known row for every submission, backed
-by `report-state.json`; `import-summary.md` describes the latest import.
+`report-summary.md` and `import-summary.md` retain the latest known row for
+every submission, backed by `report-state.json` and `import-state.json`,
+respectively.
 
 To regenerate only these artifacts from existing runtime logs, run
 `python3 main.py diff-runtime-output --workspace <workspace>`. This command

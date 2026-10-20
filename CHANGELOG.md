@@ -41,6 +41,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Import summaries now accumulate the latest status for every known submission,
+  matching report-summary behavior with persisted import state and run-history
+  links.
 - Workspace schema version 3 stores each operation in its own run directory
   and moves cumulative reporting state to `report-state.json`, preserving
   existing history and using the legacy state on the first new report.
@@ -51,11 +54,16 @@ maintainer must not move these entries into a numbered release or change
   `/** ... */` syntax; Markdown `#` remains reserved for generated checklists.
 - Replaced automatically generated per-submission `notes.md` files with the
   rubric checklist as the combined manual grading record.
+- Updated workspace reports to summarize methods and method documentation
+  before listing them, group missing entries before found entries, and show
+  line-numbered method-header and method-body documentation evidence.
 
 ### Fixed
 
 - Fixed structured student imports dropping class and sequence UML files placed
   directly beside the project source files.
+- Fixed structured student imports dropping configured source and optional files
+  with Canvas numeric suffixes such as `-1` and `-2` at a submitted ZIP root.
 - Report history now rejects malformed cumulative state instead of silently
   discarding prior results.
 - Teacher archives already stored in the workspace's `raw/` directory can be

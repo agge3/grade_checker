@@ -446,6 +446,177 @@ class WorkspaceReportTests(unittest.TestCase):
 
             self.assertEqual(header, "/** @brief Returns the number of buckets. */")
 
+    def test_method_documentation_report_groups_and_formats_evidence(self) -> None:
+        """Summarize methods before grouped documentation evidence with line numbers."""
+        from core.workspace_reporter import RuntimeDiffResult, WorkspaceReporter
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            configuration = root / "milestone.json"
+            configuration.write_text(
+                json.dumps({
+                    "methods": {
+                        "Widget": {
+                            "documented": {},
+                            "bodyOnly": {},
+                            "undocumented": {},
+                            "absent": {},
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            (workspace / "workspace.json").write_text(
+                json.dumps({"milestone_configuration": str(configuration)}),
+                encoding="utf-8",
+            )
+            build_root = workspace / "build-workspace"
+            build_root.mkdir()
+            source_file = build_root / "widget.cpp"
+            source_file.write_text(
+                """class Widget {
+public:
+    // Documents the method header.
+    int documented(int value) {
+        // Explains the method body.
+        return value;
+    }
+
+    int bodyOnly() {
+        /* Documents only the method body. */
+        return 0;
+    }
+
+    int undocumented() {
+        return 0;
+    }
+};
+""",
+                encoding="utf-8",
+            )
+            reporter = WorkspaceReporter(workspace)
+            details = reporter._collect_legacy_details(build_root, ["widget.cpp"])
+            report_path = workspace / "report.txt"
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text("", encoding="utf-8")
+            reporter._write_report(
+                report_path,
+                {
+                    "metadata": {"identifier": "student"},
+                    "workspace_root": workspace,
+                    "student_root": workspace / "student",
+                    "build_root": build_root,
+                    "build_log": workspace / "build.log",
+                    "runtime_log": workspace / "runtime.log",
+                    "criteria": [],
+                    "legacy_details": details,
+                    "workflow_flags": {},
+                    "runtime_diff": RuntimeDiffResult(
+                        "skipped",
+                        workspace / "runtime-output.diff",
+                        workspace / "runtime.log",
+                        None,
+                        "not run",
+                    ),
+                    "output_comparison": "not available",
+                    "different_line_count": None,
+                },
+            )
+
+            report = report_path.read_text(encoding="utf-8")
+            methods_position = report.index("Methods\n-------")
+            method_summary_position = report.index(
+                "Overall method summary: 3 found, 1 missing."
+            )
+            missing_methods_position = report.index("MISSING METHODS")
+            found_methods_position = report.index("FOUND METHODS")
+            documentation_position = report.index(
+                "Method Documentation\n--------------------"
+            )
+            documentation_summary_position = report.index(
+                "Overall method documentation summary: 2 found, 2 missing."
+            )
+            found_documentation_position = report.index(
+                "FOUND METHOD DOCUMENTATION"
+            )
+            missing_documentation_position = report.index(
+                "MISSING METHOD DOCUMENTATION"
+            )
+            self.assertLess(methods_position, method_summary_position)
+            self.assertLess(method_summary_position, missing_methods_position)
+            self.assertLess(method_summary_position, found_methods_position)
+            self.assertLess(missing_methods_position, found_methods_position)
+            self.assertLess(documentation_position, documentation_summary_position)
+            self.assertLess(documentation_summary_position, missing_documentation_position)
+            self.assertLess(missing_documentation_position, found_documentation_position)
+            self.assertIn("  Summary: 2 found, 2 missing.", report)
+            self.assertIn("       METHOD HEADER (line 3):", report)
+            self.assertIn(
+                "         (line 5):\n           // Explains the method body.",
+                report,
+            )
+            self.assertIn("       METHOD BODY DOCUMENTATION", report)
+            self.assertIn("    2. Widget::absent", report)
+
+    def test_method_documentation_omits_empty_subsection_labels(self) -> None:
+        """Omit header and body subsection labels when no documentation exists."""
+        from core.workspace_reporter import RuntimeDiffResult, WorkspaceReporter
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            configuration = root / "milestone.json"
+            configuration.write_text(
+                json.dumps({"methods": {"Widget": {"undocumented": {}}}}),
+                encoding="utf-8",
+            )
+            (workspace / "workspace.json").write_text(
+                json.dumps({"milestone_configuration": str(configuration)}),
+                encoding="utf-8",
+            )
+            build_root = workspace / "build-workspace"
+            build_root.mkdir()
+            (build_root / "widget.cpp").write_text(
+                "class Widget { public: int undocumented() { return 0; } };\n",
+                encoding="utf-8",
+            )
+            reporter = WorkspaceReporter(workspace)
+            details = reporter._collect_legacy_details(build_root, ["widget.cpp"])
+            report_path = workspace / "report.txt"
+            reporter._write_report(
+                report_path,
+                {
+                    "metadata": {"identifier": "student"},
+                    "workspace_root": workspace,
+                    "student_root": workspace / "student",
+                    "build_root": build_root,
+                    "build_log": workspace / "build.log",
+                    "runtime_log": workspace / "runtime.log",
+                    "criteria": [],
+                    "legacy_details": details,
+                    "workflow_flags": {},
+                    "runtime_diff": RuntimeDiffResult(
+                        "skipped",
+                        workspace / "runtime-output.diff",
+                        workspace / "runtime.log",
+                        None,
+                        "not run",
+                    ),
+                    "output_comparison": "not available",
+                    "different_line_count": None,
+                },
+            )
+            report = report_path.read_text(encoding="utf-8")
+            documentation_section = report.split(
+                "Method Documentation\n--------------------", 1
+            )[1].split("Runtime Output Diff", 1)[0]
+            self.assertIn("MISSING METHOD DOCUMENTATION", documentation_section)
+            self.assertNotIn("METHOD HEADER", documentation_section)
+            self.assertNotIn("METHOD BODY DOCUMENTATION", documentation_section)
+
     def test_expected_output_classifies_exact_blank_line_and_content_differences(self) -> None:
         """Classify runtime output against the TA reference by difference type."""
         from core.workspace_reporter import WorkspaceReporter
@@ -688,6 +859,7 @@ class WorkspaceReportTests(unittest.TestCase):
             summary_text = report_result.summary.read_text(encoding="utf-8")
             self.assertIn("| Submission", summary_text)
             self.assertIn("Methods found (expected:", summary_text)
+            self.assertIn("Method documentation found (expected:", summary_text)
             self.assertIn(
                 "| [Ada Lovelace](students/student/) |",
                 summary_text,
@@ -707,11 +879,15 @@ class WorkspaceReportTests(unittest.TestCase):
             self.assertIn("<workspace-path>/students/student/build-output.log", report_text)
             self.assertNotIn(f"Student workspace: {workspace}", report_text)
             for section in (
-                "File Headers", "Methods", "Method Headers", "GTest Check",
+                "File Headers", "Methods", "Method Documentation", "GTest Check",
                 "Output Check", "Workflow Flags", "Expected output:",
             ):
                 self.assertIn(section, report_text)
-            self.assertIn("Summary: 0 found, 0 missing.", report_text)
+            self.assertIn("Overall method summary: 0 found, 0 missing.", report_text)
+            self.assertIn(
+                "Overall method documentation summary: 0 found, 0 missing.",
+                report_text,
+            )
             self.assertNotIn("Raw Build Output", report_text)
             self.assertIn("Runtime Output Diff", report_text)
             checklist = workspace / "students" / result.submissions[0].identifier / "rubric-checklist.md"
@@ -791,6 +967,62 @@ class WorkspaceReportTests(unittest.TestCase):
                 "submission has no single top-level project directory; imported using flat-layout fallback",
                 result.submissions[0].warnings,
             )
+
+    def test_structured_submission_imports_numeric_suffixes_at_canvas_zip_root(self) -> None:
+        """Import configured source files with numeric suffixes from student ZIP roots."""
+        from core.submission_importer import SubmissionImporter
+        from zipfile import ZipFile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first_inner = root / "ada.zip"
+            with ZipFile(first_inner, "w") as submitted:
+                submitted.writestr("hash_table-1.cpp", "Ada source")
+                submitted.writestr("ClassDiagram-1.png", "Ada class diagram")
+            second_inner = root / "grace.zip"
+            with ZipFile(second_inner, "w") as submitted:
+                submitted.writestr("hash_table-2.cpp", "Grace source")
+                submitted.writestr("SequenceDiagram-2.png", "Grace sequence diagram")
+            outer = root / "submissions.zip"
+            with ZipFile(outer, "w") as archive:
+                archive.write(first_inner, "submissions/Ada_123.zip")
+                archive.write(second_inner, "submissions/Grace_456.zip")
+
+            result = SubmissionImporter(
+                outer,
+                root / "workspace",
+                required_filename="hash_table.cpp",
+                required_filenames=("hash_table.cpp",),
+                optional_filenames=(),
+                structured_submissions=True,
+            ).import_submissions()
+
+            submissions = {submission.identifier: submission for submission in result.submissions}
+            self.assertEqual(set(submissions), {"Ada_123", "Grace_456"})
+            ada = submissions["Ada_123"].workspace
+            grace = submissions["Grace_456"].workspace
+            self.assertEqual(
+                (ada / "src-files/hash_table.cpp").read_text(encoding="utf-8"),
+                "Ada source",
+            )
+            self.assertEqual(
+                (grace / "src-files/hash_table.cpp").read_text(encoding="utf-8"),
+                "Grace source",
+            )
+            self.assertEqual(
+                (ada / "uml-diagrams/ClassDiagram-1.png").read_text(encoding="utf-8"),
+                "Ada class diagram",
+            )
+            self.assertEqual(
+                (grace / "uml-diagrams/SequenceDiagram-2.png").read_text(encoding="utf-8"),
+                "Grace sequence diagram",
+            )
+            for submission in submissions.values():
+                self.assertIn(
+                    "submission has no single top-level project directory; "
+                    "imported using flat-layout fallback",
+                    submission.warnings,
+                )
 
     def test_structured_submission_imports_project_root_uml_files(self) -> None:
         """Ensure class and sequence diagrams beside project sources are imported."""

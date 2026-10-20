@@ -65,6 +65,31 @@ class _CppMethodMatch:
     method_name: str
     line_number: int
     source_file: Path
+    header_start_line: int
+    header_end_line: int
+    body_start_line: int | None
+    body_start_column: int | None
+    body_end_line: int | None
+    body_end_column: int | None
+
+
+@dataclass(frozen=True)
+class _SourceLine:
+    """Represent one source line preserved for report evidence."""
+
+    line_number: int
+    text: str
+
+
+@dataclass(frozen=True)
+class _MethodDocumentation:
+    """Describe documentation evidence associated with one configured method."""
+
+    qualified_name: str
+    found: bool
+    header_lines: tuple[_SourceLine, ...]
+    header_documentation: tuple[_SourceLine, ...]
+    body_documentation: tuple[_SourceLine, ...]
 
 
 @dataclass(frozen=True)
@@ -73,6 +98,7 @@ class _CppToken:
 
     value: str
     line_number: int
+    column_number: int
 
 
 class WorkspaceReporter:
@@ -350,8 +376,12 @@ class WorkspaceReporter:
                     "methods_expected": legacy_details["methods_expected"],
                     "required_files_found": self._required_files_found(metadata),
                     "required_files_expected": self._required_files_expected(metadata),
-                    "method_headers_found": legacy_details["method_headers_found"],
-                    "method_headers_expected": legacy_details["method_headers_expected"],
+                    "method_documentation_found": legacy_details[
+                        "method_documentation_found"
+                    ],
+                    "method_documentation_expected": legacy_details[
+                        "method_documentation_expected"
+                    ],
                 })
                 print(
                     f"{self._report_status_prefix(index, total, submission_root.name, submission_names)}"
@@ -497,6 +527,10 @@ class WorkspaceReporter:
         summary_path = document_path or (self.workspace / "report-summary.md")
         artifact_root = artifact_root or self.workspace
         expected = rows[0] if rows else {}
+        method_documentation_expected = expected.get(
+            "method_documentation_expected",
+            expected.get("method_headers_expected", 0),
+        )
         headers = [
             "Submission", "Submission status", "Build status", "Runtime status",
             "Output comparison",
@@ -504,7 +538,7 @@ class WorkspaceReporter:
             "Runtime diff",
             f"Methods found (expected: {expected.get('methods_expected', 0)})",
             f"Required files found (expected: {expected.get('required_files_expected', 0)})",
-            f"Method headers found (expected: {expected.get('method_headers_expected', 0)})",
+            f"Method documentation found (expected: {method_documentation_expected})",
         ]
         table_rows = [
             [
@@ -533,7 +567,12 @@ class WorkspaceReporter:
                     else "n/a"
                 ),
                 str(row["methods_found"]), str(row["required_files_found"]),
-                str(row["method_headers_found"]),
+                str(
+                    row.get(
+                        "method_documentation_found",
+                        row.get("method_headers_found", 0),
+                    )
+                ),
             ]
             for row in rows
         ]
@@ -1248,7 +1287,7 @@ class WorkspaceReporter:
                 )
 
         methods: dict[str, list[str]] = {}
-        method_headers: dict[str, list[str]] = {}
+        method_documentation: dict[str, list[_MethodDocumentation]] = {}
         configured_methods = configuration.get("methods", {})
         method_matches = self._parse_cpp_methods(student_source_files)
         if isinstance(configured_methods, Mapping):
@@ -1256,7 +1295,7 @@ class WorkspaceReporter:
                 if not isinstance(clazz, str) or not isinstance(class_methods, Mapping):
                     continue
                 results: list[str] = []
-                header_results: list[str] = []
+                documentation_results: list[_MethodDocumentation] = []
                 for method_name in class_methods:
                     if not isinstance(method_name, str):
                         continue
@@ -1267,20 +1306,16 @@ class WorkspaceReporter:
                         else "MISSING"
                     )
                     results.append(f"{status}: {qualified}")
-                    header_content = self._method_header_content(
-                        student_source_files,
-                        clazz,
-                        method_name,
-                        method_matches,
-                    )
-                    if header_content is None:
-                        header_results.append(f"MISSING method header: {qualified}")
-                    else:
-                        header_results.append(
-                            f"FOUND method header: {qualified}\n{header_content}"
+                    documentation_results.append(
+                        self._find_method_documentation(
+                            student_source_files,
+                            clazz,
+                            method_name,
+                            method_matches,
                         )
+                    )
                 methods[clazz] = results
-                method_headers[clazz] = header_results
+                method_documentation[clazz] = documentation_results
 
         extra_credit = configuration.get("extra_credit", {})
         if isinstance(extra_credit, Mapping) and extra_credit.get("enabled"):
@@ -1298,21 +1333,20 @@ class WorkspaceReporter:
         )
         return {
             "headers": headers or ["No C/C++ source files found."],
-            "methods": methods or {"(no configured methods)": ["Needs manual review."]},
-            "method_headers": method_headers or {
-                "(no configured methods)": ["Needs manual review."]
-            },
+            "methods": methods,
+            "method_documentation": method_documentation,
             "methods_found": sum(
                 str(result).startswith("FOUND")
                 for results in methods.values() for result in results
             ),
             "methods_expected": sum(len(results) for results in methods.values()),
-            "method_headers_found": sum(
-                str(result).startswith("FOUND")
-                for results in method_headers.values() for result in results
+            "method_documentation_found": sum(
+                result.found
+                for results in method_documentation.values()
+                for result in results
             ),
-            "method_headers_expected": sum(
-                len(results) for results in method_headers.values()
+            "method_documentation_expected": sum(
+                len(results) for results in method_documentation.values()
             ),
             "gtest_check": gtest_check,
             "output_check": output_check,
@@ -1339,6 +1373,177 @@ class WorkspaceReporter:
         return configuration if isinstance(configuration, dict) else {}
 
     @staticmethod
+    def _find_method_documentation(
+        source_files: list[Path],
+        clazz: str,
+        method_name: str,
+        method_matches: dict[tuple[str, str], list[_CppMethodMatch]] | None = None,
+    ) -> _MethodDocumentation:
+        """Collect source evidence for one configured method.
+
+        :param source_files: C/C++ source files to inspect.
+        :param clazz: Class containing the configured method.
+        :param method_name: Method name to locate.
+        :param method_matches: Optional parsed method index to reuse.
+        :return: Method existence, header, and body-comment evidence.
+        """
+        qualified_name = f"{clazz}::{method_name}"
+        matches = method_matches or WorkspaceReporter._parse_cpp_methods(source_files)
+        match = next(iter(matches.get((clazz, method_name), ())), None)
+        if match is None:
+            return _MethodDocumentation(
+                qualified_name,
+                False,
+                (),
+                (),
+                (),
+            )
+
+        lines = match.source_file.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+        header_lines = tuple(
+            _SourceLine(line_number, lines[line_number - 1].rstrip())
+            for line_number in range(match.header_start_line, match.header_end_line + 1)
+            if 0 < line_number <= len(lines)
+        )
+        header_documentation = tuple(
+            WorkspaceReporter._preceding_documentation(lines, match.header_start_line)
+        )
+        body_documentation = (
+            tuple(
+                WorkspaceReporter._comment_source_lines(
+                    lines,
+                    match.body_start_line,
+                    match.body_end_line,
+                    match.body_start_column,
+                    match.body_end_column,
+                )
+            )
+            if (
+                match.body_start_line is not None
+                and match.body_start_column is not None
+                and match.body_end_line is not None
+                and match.body_end_column is not None
+            )
+            else ()
+        )
+        return _MethodDocumentation(
+            qualified_name,
+            bool(header_documentation or body_documentation),
+            header_lines,
+            header_documentation,
+            body_documentation,
+        )
+
+    @staticmethod
+    def _preceding_documentation(
+        lines: list[str], header_start_line: int
+    ) -> list[_SourceLine]:
+        """Return the contiguous documentation immediately before a method.
+
+        :param lines: Source lines containing the method.
+        :param header_start_line: One-based first line of the method header.
+        :return: Comment lines directly preceding the method, in source order.
+        """
+        previous = header_start_line - 2
+        while previous >= 0 and not lines[previous].strip():
+            previous -= 1
+        if previous < 0:
+            return []
+
+        stripped = lines[previous].strip()
+        if stripped.startswith("//"):
+            start = previous
+            while start > 0 and lines[start - 1].strip().startswith("//"):
+                start -= 1
+            return [
+                _SourceLine(line_number, lines[line_number - 1].rstrip())
+                for line_number in range(start + 1, previous + 2)
+            ]
+
+        if "*/" not in stripped and not stripped.startswith("*"):
+            return []
+        start = previous
+        while start >= 0:
+            if "/*" in lines[start]:
+                return [
+                    _SourceLine(line_number, lines[line_number - 1].rstrip())
+                    for line_number in range(start + 1, previous + 2)
+                ]
+            start -= 1
+        return []
+
+    @staticmethod
+    def _comment_source_lines(
+        lines: list[str],
+        start_line: int,
+        end_line: int,
+        start_column: int = 1,
+        end_column: int | None = None,
+    ) -> list[_SourceLine]:
+        """Extract C/C++ comment text from an inclusive source-line range.
+
+        :param lines: Complete source file split into lines.
+        :param start_line: One-based first line to inspect.
+        :param end_line: One-based final line to inspect.
+        :param start_column: One-based first column to inspect on the first
+            source line.
+        :param end_column: One-based final column to inspect on the final
+            source line, or ``None`` to inspect through the line end.
+        :return: Source lines containing comments, retaining their line numbers.
+        """
+        comments: list[_SourceLine] = []
+        in_block_comment = False
+        first_line = max(1, start_line)
+        last_line = min(len(lines), end_line)
+        for line_number in range(first_line, last_line + 1):
+            line_start = start_column - 1 if line_number == first_line else 0
+            line_end = (
+                end_column
+                if line_number == last_line and end_column is not None
+                else len(lines[line_number - 1])
+            )
+            line = lines[line_number - 1][line_start:line_end]
+            index = 0
+            fragments: list[str] = []
+            quote: str | None = None
+            while index < len(line):
+                if in_block_comment:
+                    closing = line.find("*/", index)
+                    if closing < 0:
+                        fragments.append(line[index:])
+                        index = len(line)
+                    else:
+                        fragments.append(line[index:closing + 2])
+                        index = closing + 2
+                        in_block_comment = False
+                    continue
+                if quote is not None:
+                    if line[index] == "\\":
+                        index += 2
+                    elif line[index] == quote:
+                        quote = None
+                        index += 1
+                    else:
+                        index += 1
+                    continue
+                if line.startswith("//", index):
+                    fragments.append(line[index:])
+                    break
+                if line.startswith("/*", index):
+                    fragments.append("/*")
+                    in_block_comment = True
+                    index += 2
+                    continue
+                if line[index] in {'"', "'"}:
+                    quote = line[index]
+                index += 1
+            if fragments:
+                comments.append(_SourceLine(line_number, "".join(fragments).strip()))
+        return comments
+
+    @staticmethod
     def _method_header_content(
         source_files: list[Path],
         clazz: str,
@@ -1353,47 +1558,12 @@ class WorkspaceReporter:
         :return: Comment content when a matching implementation is documented,
             otherwise ``None``.
         """
-        matches = method_matches or WorkspaceReporter._parse_cpp_methods(source_files)
-        for source_file in source_files:
-            lines = source_file.read_text(
-                encoding="utf-8", errors="replace"
-            ).splitlines()
-            for index, line in enumerate(lines):
-                if not any(
-                    match.line_number == index + 1
-                    and match.source_file == source_file
-                    for match in matches.get((clazz, method_name), [])
-                ):
-                    continue
-                previous = index - 1
-                while previous >= 0 and not lines[previous].strip():
-                    previous -= 1
-                if previous < 0:
-                    continue
-                if lines[previous].strip().startswith("//"):
-                    return lines[previous].strip()
-                if "*/" in lines[previous]:
-                    comment_line = lines[previous].strip()
-                    if "/*" in comment_line:
-                        return comment_line
-                    comment_lines = [comment_line]
-                    cursor = previous - 1
-                    while cursor >= 0:
-                        comment_lines.append(lines[cursor].strip())
-                        if "/*" in lines[cursor]:
-                            break
-                        cursor -= 1
-                    return "\n".join(reversed(comment_lines))
-                if lines[previous].strip().startswith("*"):
-                    comment_lines = [lines[previous].strip()]
-                    cursor = previous - 1
-                    while cursor >= 0:
-                        comment_lines.append(lines[cursor].strip())
-                        if "/*" in lines[cursor]:
-                            break
-                        cursor -= 1
-                    return "\n".join(reversed(comment_lines))
-        return None
+        documentation = WorkspaceReporter._find_method_documentation(
+            source_files, clazz, method_name, method_matches
+        )
+        if not documentation.header_documentation:
+            return None
+        return "\n".join(item.text.strip() for item in documentation.header_documentation)
 
     @staticmethod
     def _parse_cpp_methods(
@@ -1426,6 +1596,11 @@ class WorkspaceReporter:
                 )
                 if close_index is None:
                     continue
+                terminator_index = WorkspaceReporter._method_terminator_index(
+                    tokens, close_index
+                )
+                if terminator_index is None:
+                    continue
                 qualifier = WorkspaceReporter._qualified_class_before(
                     tokens, index - 1
                 )
@@ -1441,15 +1616,39 @@ class WorkspaceReporter:
                     None,
                 )
                 class_name = qualifier or enclosing_class
-                if class_name is None or not WorkspaceReporter._looks_like_method(
-                    tokens, close_index
-                ):
+                if class_name is None:
                     continue
+                header_start_index = index - 1
+                while (
+                    header_start_index > 0
+                    and tokens[header_start_index - 1].value
+                    not in {";", "{", "}", ":"}
+                ):
+                    header_start_index -= 1
+                body_start_line: int | None = None
+                body_start_column: int | None = None
+                body_end_line: int | None = None
+                body_end_column: int | None = None
+                if tokens[terminator_index].value == "{":
+                    body_start_line = tokens[terminator_index].line_number
+                    body_start_column = tokens[terminator_index].column_number + 1
+                    body_end_index = WorkspaceReporter._matching_token(
+                        tokens, terminator_index, "{", "}"
+                    )
+                    if body_end_index is not None:
+                        body_end_line = tokens[body_end_index].line_number
+                        body_end_column = tokens[body_end_index].column_number - 1
                 match = _CppMethodMatch(
                     class_name=class_name,
                     method_name=method_token.value,
                     line_number=method_token.line_number,
                     source_file=source_file,
+                    header_start_line=tokens[header_start_index].line_number,
+                    header_end_line=tokens[terminator_index].line_number,
+                    body_start_line=body_start_line,
+                    body_start_column=body_start_column,
+                    body_end_line=body_end_line,
+                    body_end_column=body_end_column,
                 )
                 matches.setdefault((class_name, method_token.value), []).append(match)
         return matches
@@ -1469,7 +1668,11 @@ class WorkspaceReporter:
         )
         token_pattern = re.compile(r"[A-Za-z_]\w*|::|[^\sA-Za-z_]", re.MULTILINE)
         return [
-            _CppToken(match.group(0), masked.count("\n", 0, match.start()) + 1)
+            _CppToken(
+                match.group(0),
+                masked.count("\n", 0, match.start()) + 1,
+                match.start() - masked.rfind("\n", 0, match.start()),
+            )
             for match in token_pattern.finditer(masked)
         ]
 
@@ -1565,13 +1768,29 @@ class WorkspaceReporter:
         :param close_index: Index of the closing parameter delimiter.
         :return: ``True`` for a declaration or definition terminator.
         """
+        return WorkspaceReporter._method_terminator_index(tokens, close_index) is not None
+
+    @staticmethod
+    def _method_terminator_index(
+        tokens: list[_CppToken], close_index: int
+    ) -> int | None:
+        """Locate the declaration or definition terminator after parameters.
+
+        :param tokens: Token stream being searched.
+        :param close_index: Index of the closing parameter delimiter.
+        :return: Index of the method terminator, or ``None`` for other calls.
+        """
         index = close_index + 1
         allowed = {"const", "noexcept", "override", "final", "&", "&&"}
         while index < len(tokens) and tokens[index].value in allowed:
             index += 1
         if index >= len(tokens):
-            return False
-        return tokens[index].value in {"{", ";", "=", ":", "->"}
+            return None
+        if tokens[index].value in {"{", ";"}:
+            return index
+        if tokens[index].value in {"=", ":", "->"}:
+            return index
+        return None
 
     @staticmethod
     def _file_header_content(source_file: Path) -> str | None:
@@ -1807,35 +2026,119 @@ class WorkspaceReporter:
         lines.extend(["", "Methods", "-------"])
         methods = legacy_details["methods"]
         assert isinstance(methods, dict)
-        for clazz, method_results in methods.items():
-            lines.append(f"{clazz}:")
-            found = sum(str(result).startswith("FOUND") for result in method_results)
-            missing = sum(str(result).startswith("MISSING") for result in method_results)
-            lines.extend(
-                f"  {index}. {result}"
-                for index, result in enumerate(method_results, start=1)
-            )
-            lines.append(f"  Summary: {found} found, {missing} missing.")
-        lines.extend(["", "Method Headers", "---------------"])
-        method_headers = legacy_details["method_headers"]
-        assert isinstance(method_headers, dict)
-        all_header_results: list[object] = []
-        for clazz, header_results in method_headers.items():
-            lines.append(f"{clazz}:")
-            all_header_results.extend(header_results)
-            for index, result in enumerate(header_results, start=1):
-                result_lines = str(result).splitlines()
-                lines.append(f"  {index}. {result_lines[0]}")
-                lines.extend(f"     {line}" for line in result_lines[1:])
-            found = sum(str(result).startswith("FOUND") for result in header_results)
-            missing = sum(str(result).startswith("MISSING") for result in header_results)
-            lines.append(f"  Summary: {found} found, {missing} missing.")
-        header_found = sum(str(result).startswith("FOUND") for result in all_header_results)
-        header_missing = sum(str(result).startswith("MISSING") for result in all_header_results)
+        all_method_results = [
+            str(result) for method_results in methods.values()
+            for result in method_results
+        ]
+        method_found = sum(result.startswith("FOUND") for result in all_method_results)
+        method_missing = sum(result.startswith("MISSING") for result in all_method_results)
         lines.append(
-            f"Overall method-header summary: {header_found} found, "
-            f"{header_missing} missing."
+            f"Overall method summary: {method_found} found, "
+            f"{method_missing} missing."
         )
+        if not methods:
+            lines.append("No configured methods.")
+        for class_index, (clazz, method_results) in enumerate(methods.items()):
+            if class_index:
+                lines.append("")
+            lines.append(f"{clazz}:")
+            found_results = [
+                str(result) for result in method_results
+                if str(result).startswith("FOUND")
+            ]
+            missing_results = [
+                str(result) for result in method_results
+                if str(result).startswith("MISSING")
+            ]
+            lines.append(
+                f"  Summary: {len(found_results)} found, "
+                f"{len(missing_results)} missing."
+            )
+            if missing_results:
+                lines.append("  MISSING METHODS")
+                lines.extend(
+                    f"    {index}. {result}"
+                    for index, result in enumerate(missing_results, start=1)
+                )
+            if found_results:
+                lines.append("  FOUND METHODS")
+                lines.extend(
+                    f"    {index}. {result}"
+                    for index, result in enumerate(found_results, start=1)
+                )
+
+        lines.extend(["", "Method Documentation", "--------------------"])
+        method_documentation = legacy_details["method_documentation"]
+        assert isinstance(method_documentation, dict)
+        documentation_results = [
+            result for class_results in method_documentation.values()
+            for result in class_results
+        ]
+        documentation_found = sum(
+            isinstance(result, _MethodDocumentation) and result.found
+            for result in documentation_results
+        )
+        documentation_missing = len(documentation_results) - documentation_found
+        lines.append(
+            f"Overall method documentation summary: {documentation_found} found, "
+            f"{documentation_missing} missing."
+        )
+        if not method_documentation:
+            lines.append("No configured methods.")
+        for class_index, (clazz, class_results) in enumerate(
+            method_documentation.items()
+        ):
+            if class_index:
+                lines.append("")
+            lines.append(f"{clazz}:")
+            typed_results = [
+                result for result in class_results
+                if isinstance(result, _MethodDocumentation)
+            ]
+            found_results = [result for result in typed_results if result.found]
+            missing_results = [result for result in typed_results if not result.found]
+            lines.append(
+                f"  Summary: {len(found_results)} found, "
+                f"{len(missing_results)} missing."
+            )
+            if missing_results:
+                lines.append("  MISSING METHOD DOCUMENTATION")
+                lines.extend(
+                    f"    {index}. {result.qualified_name}"
+                    for index, result in enumerate(missing_results, start=1)
+                )
+            if found_results:
+                lines.append("  FOUND METHOD DOCUMENTATION")
+                for index, result in enumerate(found_results, start=1):
+                    lines.append(f"    {index}. {result.qualified_name}")
+                    if result.header_documentation:
+                        lines.append(
+                            "       METHOD HEADER "
+                            f"(line {result.header_documentation[0].line_number}):"
+                        )
+                        for source_line in result.header_documentation:
+                            lines.append(
+                                f"         {source_line.text.strip()}"
+                            )
+                    if result.body_documentation:
+                        lines.append("       METHOD BODY DOCUMENTATION")
+                        comment_blocks: list[list[_SourceLine]] = []
+                        for source_line in result.body_documentation:
+                            if (
+                                not comment_blocks
+                                or source_line.line_number
+                                != comment_blocks[-1][-1].line_number + 1
+                            ):
+                                comment_blocks.append([])
+                            comment_blocks[-1].append(source_line)
+                        for comment_block in comment_blocks:
+                            lines.append(
+                                f"         (line {comment_block[0].line_number}):"
+                            )
+                            lines.extend(
+                                f"           {source_line.text.strip()}"
+                                for source_line in comment_block
+                            )
         runtime_diff = outcome["runtime_diff"]
         assert isinstance(runtime_diff, RuntimeDiffResult)
         lines.extend([

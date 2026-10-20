@@ -77,10 +77,12 @@ provenance plus manual-review warnings in metadata at its root. Structured
 submission rules are optional milestone configuration under
 `submission.required_files` and `submission.optional_files`; the legacy
 `files` setting remains reserved for instructor/template files. The importer
-also writes the workspace-level `import-summary.md` with per-submission import
-statuses and manual-review warnings. Its submission names link to the
-corresponding student directories with paths relative to the summary; the
-reporting workflow continues to own `report-summary.md`. The workspace also
+also updates the workspace-level cumulative `import-summary.md` and
+`import-state.json` with the latest per-submission import statuses and
+manual-review warnings. Its submission names link to the corresponding student
+directories with paths relative to the summary, and its run-history entries
+link to archived import snapshots; the reporting workflow continues to own
+`report-summary.md`. The workspace also
 contains the user-editable
 external identifier mapping from stable submission identifiers to optional
 human-readable names. The mapping source path is recorded in `workspace.json`
@@ -119,7 +121,8 @@ only the submissions processed by that invocation at
 report command can process all submissions or one or more normalized submission
 identifiers. Each
 submission report retains the legacy report sections (file headers, configured
-methods, GTest/extra-credit status, and output-check status) while linking to
+methods, method documentation, GTest/extra-credit status, and output-check
+status) while linking to
 the separate build and runtime logs. It also records one Git-style unified
 diff artifact beside the report comparing captured student stdout with the
 TA-generated output reference used by the output check. Missing references,
@@ -128,6 +131,15 @@ explicit diff statuses without stopping other submissions. It clearly marks
 checks that are not executed by the workspace workflow. The
 legacy `<milestone> --report` flag remains a compatibility path for repository
 reporting and does not use the workspace workflow.
+
+Workspace method reporting keeps method existence separate from method
+documentation evidence. Both sections place overall and per-class summaries
+before missing and found groups, in that order. Documentation evidence is collected from the
+method header (including immediately preceding header comments) and comments
+inside the method body, with source line numbers rendered using the report's
+existing indentation. Header comments use `(line N):` on their section label;
+each body-comment block uses the same marker on the preceding line. A
+subsection is omitted when it has no evidence.
 
 The `diff-runtime-output` command reuses the reporter's runtime comparison
 logic without rebuilding or rerunning submissions. It reads each selected
@@ -177,12 +189,14 @@ Malformed history records produce warnings instead of disappearing silently.
 History summaries are rendered at their own destination to keep relative links
 correct. Archived metadata, reports, and logs are copied before a later invocation
 can replace their current versions, and are linked from the run summary. The
-root import summary represents the latest import; the root report summary
-aggregates the latest known result per student and lists only reporting runs.
-`runs/index.md` lists all recorded operation types and older flat report snapshots.
+root import and report summaries aggregate the latest known row per student;
+each lists its own operation history. `import-state.json` and
+`report-state.json` store the mutable aggregation state, while `runs/index.md`
+lists all recorded operation types and older flat report snapshots.
 
 Workspace schema version 3 adds the shared run directories and moves mutable
-report aggregation state to `report-state.json` at the workspace root. New
+report aggregation state to `report-state.json` at the workspace root and adds
+import aggregation state at `import-state.json`. New
 workspaces use version 3; recorded operations upgrade older workspace metadata
 in place while preserving other settings. Reporting reads the legacy
 `runs/summary-state.json` only when the new state file is absent, then writes the
@@ -319,7 +333,9 @@ direct Canvas files, flat student ZIPs, and the preferred ZIP layout with one
 top-level project directory. Source files and directly contained class- or
 sequence-named UML matches are imported separately, whether those UML files
 are in a UML directory or beside the project sources, while each non-preferred
-layout remains flagged for manual review. Repeated `--submission` options filter discovered groups by
+layout remains flagged for manual review. Configured source and optional names
+are normalized before layout detection, so Canvas numeric suffixes such as
+`-1` and `-2` remain importable at a submitted ZIP root. Repeated `--submission` options filter discovered groups by
 source name or normalized identifier; interactive terminal runs first ask
 whether all groups should be imported and show a checklist only when needed,
 while non-interactive runs import every group by default. macOS archive

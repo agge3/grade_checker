@@ -169,12 +169,14 @@ the project sources, and additional files are warned about. Missing or
 misplaced UML files are retained as manual-review warnings in
 `submission_metadata.json`; they do not prevent source grading. macOS metadata
 such as `__MACOSX`, `.DS_Store`, and `._*` entries is ignored during layout
-detection.
+detection. Canvas-generated source and optional filenames with a numeric
+suffix such as `-1` or `-2` are normalized to their configured names before
+layout detection and copying, including files at a submitted ZIP's root.
 
-Each import also writes `import-summary.md` at the workspace root. The summary
-lists the import status, required-file counts, UML status, copied-file counts,
-and manual-review warnings for every submission. Submission names in the
-summary link to their `students/<submission>/` directories with relative
+Each import updates cumulative `import-summary.md` and `import-state.json` files
+at the workspace root. The summary keeps the latest import status, required-file
+counts, UML status, copied-file counts, and manual-review warnings for every
+known submission. Submission names and run-history entries use relative
 Markdown links.
 
 The workspace may use an external identifier mapping with the columns
@@ -235,9 +237,10 @@ It selects an initialized workspace, prepares each submission's build
 workspace at report time, and writes per-submission reports directly inside
 each `students/<submission>/` directory. The summary is written to
 `report-summary.md` at the workspace root and contains submission,
-build, and runtime statuses plus method and required-file counts. For scripted
-runs, provide the workspace directly. Each reporting command also writes a
-submission-only snapshot under `runs/<timestamp>-report/summary.md`;
+build, and runtime statuses plus method, method-documentation, and required-file
+counts. For scripted runs, provide the workspace directly. Each reporting
+command also writes a submission-only snapshot under
+`runs/<timestamp>-report/summary.md`;
 `report-state.json` keeps the latest known row for every submission.
 
 For each submission, reporting compares the student's captured runtime stdout
@@ -283,9 +286,10 @@ imports, reports, runtime-output diffs, and standalone similarity analysis. Each
   and runtime logs, submission metadata, and similarity output for reports;
   teacher metadata or standalone similarity output for their respective commands.
 
-The workspace-root `import-summary.md` describes the latest import, while
-`report-summary.md` remains cumulative across reporting runs. These current views
-can change; completed run artifacts are retained. A `completed` operation can
+The workspace-root `import-summary.md` and `report-summary.md` are cumulative
+current views backed by `import-state.json` and `report-state.json`. They keep
+the latest known row for each submission and link to prior run snapshots. These
+current views can change; completed run artifacts are retained. A `completed` operation can
 still contain failed builds, skipped checks, or import warnings. Exceptions
 record a `failed` operation with the submissions completed before the error;
 keyboard interruption records `cancelled`. A forcibly terminated process may
@@ -295,8 +299,9 @@ not recorded, nor is the legacy repository-grading workflow.
 
 Workspace schema version 3 introduces this layout. Existing workspaces are
 upgraded when a recorded operation starts. On the first new report,
-`runs/summary-state.json` is used if `report-state.json` does not exist; new state
-is written only to `report-state.json`. Old state and flat Markdown snapshots
+`runs/summary-state.json` is used if `report-state.json` does not exist; new report
+state is written only to `report-state.json`. Import state is written to
+`import-state.json` when imports run. Old state and flat Markdown snapshots
 remain in place, and their history links are retained. Older application versions
 do not maintain the new history/state layout; continue using the updated grader
 after a workspace is upgraded.
@@ -492,9 +497,15 @@ the grader's manual rule checks, rule-specific additional comments, and overall
 TA notes. The checklist links to `references/rubric-comments.md`, which is
 generated from the authoritative rubric and contains reusable comment templates.
 The generated `report.txt` contains automated findings and
-evidence, including file-header, configured-method, and method-documentation details, GTest/extra-credit
-configuration status, and output-check status. Full build and runtime output
-remain available in the linked log files.
+evidence, including file-header, configured-method, and method-documentation
+details, GTest/extra-credit configuration status, and output-check status.
+Method and method-documentation findings are summarized before their listings
+and grouped into missing entries followed by found entries. Method documentation evidence shows
+the source line numbers for the method header and any comments inside the
+method body; header sections use `(line N):` on the section label and body
+comment blocks use the same marker on the preceding line. Empty evidence
+subsections are omitted. Full build and runtime output remain available in the
+linked log files.
 Run `generate-comments` after all checklists are complete to compile comments
 for every student into the workspace-level `comments.md`. Structured corrections
 belong in `overrides.json`.

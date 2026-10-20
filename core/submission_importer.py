@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, TypedDict
 from zipfile import BadZipFile, ZipFile
 
 from core.markdown import relative_markdown_link, relative_markdown_path
@@ -37,6 +37,17 @@ class ImportResult:
     warnings: list[str] = field(default_factory=list)
     raw_archive: Path | None = None
     summary: Path | None = None
+
+
+class ImportSummaryRow(TypedDict):
+    """Store the latest import status for one normalized submission."""
+
+    submission: str
+    status: str
+    required_files: str
+    uml_status: str
+    files_copied: str
+    warnings: list[str]
 
 
 class SubmissionImporter:
@@ -106,7 +117,44 @@ class SubmissionImporter:
         }) as run:
             run.record_inputs([self.archive_path])
             result = self._import_submissions(run)
-            self._write_import_summary(result, run.summary)
+            current_rows = self._summary_rows_from_result(result)
+            state_path = self.output_root / "import-state.json"
+            state = self._load_import_summary_state(state_path)
+            cumulative_rows = self._merge_import_summary_rows(
+                state.get("rows", []), current_rows
+            )
+            history = state.get("history", [])
+            if not isinstance(history, list):
+                history = []
+            run_time = self._run_time(run)
+            history.append({
+                "path": f"<workspace-path>/{run.summary.relative_to(self.output_root).as_posix()}",
+                "ran_at": run_time,
+                "submissions": [row["submission"] for row in current_rows],
+            })
+            state_path.write_text(
+                json.dumps({"rows": cumulative_rows, "history": history}, indent=2)
+                + "\n",
+                encoding="utf-8",
+            )
+            self._write_import_summary(
+                result,
+                run.summary,
+                current_rows,
+                run_time=run_time,
+                title="Import Run Summary",
+                processed_count=len(current_rows),
+                total_count=len(current_rows),
+            )
+            result.summary = self._write_import_summary(
+                result,
+                self.output_root / "import-summary.md",
+                cumulative_rows,
+                run_time=run_time,
+                history=history,
+                processed_count=len(current_rows),
+                total_count=len(cumulative_rows),
+            )
             return result
 
     def _import_submissions(self, run: RunRecord) -> ImportResult:
@@ -153,7 +201,6 @@ class SubmissionImporter:
                     self.output_root,
                     [submission.identifier for submission in result.submissions],
                 )
-                result.summary = self._write_import_summary(result)
                 run.manifest["warnings"] = list(result.warnings)
                 return result
         except BadZipFile as error:
@@ -168,23 +215,27 @@ class SubmissionImporter:
         """
         return source_name in self.selected_submissions or self._internal_name(source_name) in self.selected_submissions
 
-    def _write_import_summary(
-        self, result: ImportResult, document_path: Path | None = None
-    ) -> Path:
-        """Write a Markdown summary describing the completed import.
+    @staticmethod
+    def _run_time(run: RunRecord) -> str:
+        """Format the recorded operation start time for Markdown summaries.
 
-        :param result: Completed import result containing submissions and
-            warnings.
-        :param document_path: Optional historical destination; links are resolved
-            relative to this file instead of the current workspace summary.
-        :return: Workspace path of the generated import summary.
+        :param run: Active import history record containing the start timestamp.
+        :return: Localized timestamp with its recorded timezone.
         """
-        summary_path = document_path or self.output_root / "import-summary.md"
-        local_now = datetime.now().astimezone().replace(microsecond=0)
-        run_time = f"{local_now.strftime('%Y-%m-%d %H:%M:%S')} ({local_now.tzname() or 'local'})"
-        rows: list[list[str]] = []
-        warning_sections: list[tuple[str, tuple[str, ...]]] = []
-        names = load_submission_names(self.output_root)
+        local_now = datetime.fromisoformat(run.manifest["started_at"])
+        return f"{local_now.strftime('%Y-%m-%d %H:%M:%S')} ({local_now.tzname() or 'local'})"
+
+    def _summary_rows_from_result(
+        self, result: ImportResult
+    ) -> list[ImportSummaryRow]:
+        """Convert one import result into structured summary rows.
+
+        :param result: Completed import result containing normalized submissions.
+        :return: One latest-status row for each submission in the import.
+        :raises OSError: If submission metadata cannot be read.
+        :raises ValueError: If submission metadata is not valid JSON.
+        """
+        rows: list[ImportSummaryRow] = []
         ordered_submissions = sorted(
             result.submissions,
             key=lambda submission: submission.identifier.casefold(),
@@ -194,40 +245,156 @@ class SubmissionImporter:
             metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
             files = metadata.get("student_files", metadata.get("files", []))
             required = metadata.get("required_files", [])
-            file_names = {str(item) for item in files} if isinstance(files, list) else set()
-            required_names = [str(item) for item in required] if isinstance(required, list) else []
-            required_found = sum(Path(name).name in file_names for name in required_names)
+            file_names = {
+                str(item) for item in files
+            } if isinstance(files, list) else set()
+            required_names = [
+                str(item) for item in required
+            ] if isinstance(required, list) else []
+            required_found = sum(
+                Path(name).name in file_names for name in required_names
+            )
             uml = metadata.get("uml", {})
-            uml_status = str(uml.get("status", "not applicable")) if isinstance(uml, dict) else "not applicable"
-            status = "missing" if not file_names else "warning" if submission.warnings else "pass"
-            rows.append([
+            uml_status = (
+                str(uml.get("status", "not applicable"))
+                if isinstance(uml, dict) else "not applicable"
+            )
+            warnings = [str(warning) for warning in submission.warnings]
+            rows.append({
+                "submission": submission.identifier,
+                "status": "missing" if not file_names else "warning" if warnings else "pass",
+                "required_files": (
+                    f"{required_found}/{len(required_names)}"
+                    if required_names else "n/a"
+                ),
+                "uml_status": uml_status,
+                "files_copied": str(len(file_names)),
+                "warnings": warnings,
+            })
+        return rows
+
+    @staticmethod
+    def _load_import_summary_state(state_path: Path) -> dict[str, object]:
+        """Load cumulative import-summary state from disk.
+
+        :param state_path: JSON file containing cumulative rows and history.
+        :return: Existing state, or an empty state when no file exists.
+        :raises ValueError: If the state file is malformed.
+        :raises OSError: If the state file cannot be read.
+        """
+        if not state_path.is_file():
+            return {}
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f"Invalid import summary state in '{state_path}': {error}"
+            ) from error
+        if (
+            not isinstance(state, dict)
+            or not isinstance(state.get("rows", []), list)
+            or not isinstance(state.get("history", []), list)
+        ):
+            raise ValueError(f"Invalid import summary state in '{state_path}'.")
+        return state
+
+    @staticmethod
+    def _merge_import_summary_rows(
+        previous: object, current: list[ImportSummaryRow]
+    ) -> list[ImportSummaryRow]:
+        """Merge the latest import rows with prior submission statuses.
+
+        :param previous: Previously stored import-summary rows.
+        :param current: Rows produced by the current import operation.
+        :return: One latest row per submission, sorted by identifier.
+        """
+        merged: dict[str, ImportSummaryRow] = {}
+        if isinstance(previous, list):
+            for row in previous:
+                if not isinstance(row, dict) or not isinstance(row.get("submission"), str):
+                    continue
+                warnings = row.get("warnings", [])
+                merged[row["submission"]] = {
+                    "submission": row["submission"],
+                    "status": str(row.get("status", "unknown")),
+                    "required_files": str(row.get("required_files", "n/a")),
+                    "uml_status": str(row.get("uml_status", "not applicable")),
+                    "files_copied": str(row.get("files_copied", "0")),
+                    "warnings": [str(item) for item in warnings]
+                    if isinstance(warnings, list) else [],
+                }
+        for row in current:
+            merged[row["submission"]] = row
+        return [merged[name] for name in sorted(merged)]
+
+    def _write_import_summary(
+        self,
+        result: ImportResult,
+        document_path: Path | None = None,
+        summary_rows: list[ImportSummaryRow] | None = None,
+        run_time: str | None = None,
+        title: str = "Import Summary",
+        history: list[object] | None = None,
+        processed_count: int | None = None,
+        total_count: int | None = None,
+    ) -> Path:
+        """Write a current or cumulative Markdown import summary.
+
+        :param result: Completed import result containing the current archive
+            and archive-level warnings.
+        :param document_path: Destination summary path; defaults to the
+            workspace-level import summary.
+        :param summary_rows: Rows to render; defaults to the current import's
+            submissions.
+        :param run_time: Formatted operation timestamp; generated when omitted.
+        :param title: Markdown document heading.
+        :param history: Archived import runs to link from a cumulative summary.
+        :param processed_count: Number of submissions imported in this run.
+        :param total_count: Number of known submissions represented in the rows.
+        :return: Workspace path of the generated import summary.
+        """
+        summary_path = document_path or self.output_root / "import-summary.md"
+        rows = (
+            summary_rows
+            if summary_rows is not None
+            else self._summary_rows_from_result(result)
+        )
+        if run_time is None:
+            local_now = datetime.now().astimezone().replace(microsecond=0)
+            run_time = f"{local_now.strftime('%Y-%m-%d %H:%M:%S')} ({local_now.tzname() or 'local'})"
+        names = load_submission_names(self.output_root)
+        rendered_rows: list[list[str]] = []
+        warning_sections: list[tuple[str, list[str]]] = []
+        for row in rows:
+            identifier = row["submission"]
+            warnings = row.get("warnings", [])
+            rendered_rows.append([
                 relative_markdown_link(
-                    display_submission_name(submission.identifier, names),
-                    self.output_root / "students" / submission.identifier,
+                    display_submission_name(identifier, names),
+                    self.output_root / "students" / identifier,
                     summary_path,
                 ),
-                status,
-                f"{required_found}/{len(required_names)}" if required_names else "n/a",
-                uml_status,
-                str(len(file_names)),
-                str(len(submission.warnings)),
+                row["status"], row["required_files"], row["uml_status"],
+                row["files_copied"], str(len(warnings)),
             ])
-            if submission.warnings:
-                warning_sections.append((submission.identifier, submission.warnings))
+            if warnings:
+                warning_sections.append((identifier, warnings))
 
         headers = [
             "Submission", "Import status", "Required files", "UML status",
             "Files copied", "Warnings",
         ]
         widths = [
-            max([len(header)] + [len(row[index]) for row in rows])
+            max([len(header)] + [len(row[index]) for row in rendered_rows])
             for index, header in enumerate(headers)
         ]
         format_row = lambda values: "| " + " | ".join(
             value.replace("|", "\\|").ljust(widths[index])
             for index, value in enumerate(values)
         ) + " |"
-        separator = "| " + " | ".join("-" * max(3, width) for width in widths) + " |"
+        separator = "| " + " | ".join(
+            "-" * max(3, width) for width in widths
+        ) + " |"
         archive_reference = (
             relative_markdown_link(
                 relative_markdown_path(result.raw_archive, summary_path),
@@ -243,17 +410,37 @@ class SubmissionImporter:
             self.output_root,
             summary_path,
         )
+        current_count = processed_count if processed_count is not None else len(result.submissions)
+        known_count = total_count if total_count is not None else len(rows)
         lines = [
-            "# Import Summary", "",
+            f"# {title}", "",
             f"Workspace: {workspace_reference}  ",
             f"Imported archive: {archive_reference}  ",
             f"Ran at: {run_time}  ",
-            f"Submissions imported: {len(result.submissions)}  ",
+            f"Submissions imported in this run: {current_count}  ",
+            f"Total submissions known: {known_count}  ",
             f"Submissions requiring manual review: "
-            f"{sum(bool(submission.warnings) for submission in result.submissions)}", "",
+            f"{sum(bool(row.get('warnings')) for row in rows)}", "",
             format_row(headers), separator,
-            *(format_row(row) for row in rows),
+            *(format_row(row) for row in rendered_rows),
         ]
+        if history:
+            lines.extend(["", "## Run History", ""])
+            for record in history:
+                if not isinstance(record, dict):
+                    continue
+                path_value = record.get("path")
+                if not isinstance(path_value, str):
+                    continue
+                relative_path = path_value.removeprefix("<workspace-path>/")
+                history_path = self.output_root / relative_path
+                submissions = record.get("submissions", [])
+                submission_count = len(submissions) if isinstance(submissions, list) else 0
+                lines.append(
+                    f"- `{record.get('ran_at', 'unknown time')}`: "
+                    f"{relative_markdown_link(Path(relative_path).as_posix(), history_path, summary_path)} "
+                    f"({submission_count} submissions)"
+                )
         if warning_sections or result.warnings:
             lines.extend(["", "## Manual Review Warnings", ""])
             for identifier, warnings in warning_sections:
@@ -262,9 +449,7 @@ class SubmissionImporter:
                     self.output_root / "students" / identifier,
                     summary_path,
                 )
-                lines.append(
-                    f"### {submission_link}"
-                )
+                lines.append(f"### {submission_link}")
                 lines.extend(f"- {warning}" for warning in warnings)
             if result.warnings:
                 lines.append("### Import")
@@ -586,7 +771,6 @@ class SubmissionImporter:
                         root_files.append(name)
                     elif path.parts[0] not in top_dirs:
                         top_dirs.append(path.parts[0])
-                root_file_names = {PurePosixPath(name).name for name in root_files}
                 required_root_names = {
                     Path(name).name for name in self.required_filenames
                 }
@@ -595,7 +779,10 @@ class SubmissionImporter:
                     if "uml" in directory.lower()
                 ]
                 flat_layout = bool(
-                    required_root_names.intersection(root_file_names)
+                    any(
+                        self._normalized_filename(name) in required_root_names
+                        for name in root_files
+                    )
                     and len(flat_uml_dirs) <= 1
                 )
                 if flat_layout:
@@ -622,22 +809,26 @@ class SubmissionImporter:
                     and len(PurePosixPath(name).parts) == 2
                 ]
                 allowed = {
-                    Path(name).name for name in (*self.required_filenames, *self.optional_filenames)
+                    Path(name).name
+                    for name in (*self.required_filenames, *self.optional_filenames)
                 }
                 for name in direct_files:
                     filename = PurePosixPath(name).name
+                    normalized_name = self._normalized_filename(filename)
                     lowered = filename.lower()
-                    if filename not in allowed:
+                    if normalized_name not in allowed:
                         if "class" not in lowered and "sequence" not in lowered:
                             warnings.append(f"additional root file '{filename}' was ignored")
                         continue
-                    target = source_root / filename
+                    target = source_root / normalized_name
                     if target.exists():
-                        warnings.append(f"duplicate submitted file '{filename}' was ignored")
+                        warnings.append(
+                            f"duplicate submitted file '{normalized_name}' was ignored"
+                        )
                         continue
                     with submitted.open(name) as source, target.open("wb") as destination:
                         shutil.copyfileobj(source, destination)
-                    copied.append(filename)
+                    copied.append(normalized_name)
                 for required in self.required_filenames:
                     if Path(required).name not in copied:
                         warnings.append(f"required file '{required}' was not found")
@@ -657,7 +848,7 @@ class SubmissionImporter:
                     warnings.append(f"additional UML directories ignored: {uml_dirs[1:]}")
                 parent_matches = [
                     name for name in direct_files
-                    if PurePosixPath(name).name not in allowed
+                    if self._normalized_filename(PurePosixPath(name).name) not in allowed
                     and ("class" in PurePosixPath(name).name.lower()
                          or "sequence" in PurePosixPath(name).name.lower())
                 ]
@@ -797,9 +988,15 @@ class SubmissionImporter:
         :return: Configured milestone filename when the export contains it as
             a suffix; otherwise the original basename.
         """
-        if self.required_filename:
-            expected_names = [self.required_filename, *self.optional_filenames]
+        if self.required_filename or self.required_filenames:
+            expected_names = [
+                *self.required_filenames,
+                self.required_filename,
+                *self.optional_filenames,
+            ]
             for expected_name in expected_names:
+                if not expected_name:
+                    continue
                 expected = Path(expected_name).name
                 filename_stem = Path(filename).stem
                 expected_stem = Path(expected).stem
@@ -839,21 +1036,34 @@ class SubmissionImporter:
             with ZipFile(data) as submitted:
                 root = [info for info in submitted.infolist()
                         if not info.is_dir() and len(PurePosixPath(info.filename).parts) == 1]
-                required = [info for info in root if info.filename == self.required_filename]
+                required_name = Path(self.required_filename).name
+                required = [
+                    info for info in root
+                    if self._normalized_filename(info.filename) == required_name
+                ]
                 if len(required) != 1:
                     return False, copied, [
                         zip_warning,
                         "required file is missing or ambiguous at the root of "
                         "the student's ZIP submission",
                     ]
-                allowed = {self.required_filename, *self.optional_filenames}
+                allowed = {
+                    Path(name).name
+                    for name in (*self.required_filenames, *self.optional_filenames)
+                }
                 for info in root:
-                    if info.filename in allowed:
-                        target = workspace / info.filename
+                    normalized_name = self._normalized_filename(info.filename)
+                    if normalized_name in allowed:
+                        target = workspace / normalized_name
+                        if target.exists():
+                            warnings.append(
+                                f"duplicate submitted file '{normalized_name}' was ignored"
+                            )
+                            continue
                         with submitted.open(info) as source, target.open("wb") as destination:
                             shutil.copyfileobj(source, destination)
-                        copied.append(info.filename)
-                    elif info.filename != self.required_filename:
+                        copied.append(normalized_name)
+                    elif normalized_name != required_name:
                         warnings.append(f"extra file '{info.filename}' was ignored")
                 if any(len(PurePosixPath(info.filename).parts) > 1 for info in submitted.infolist()):
                     warnings.append("nested files in the submitted ZIP require manual review")
