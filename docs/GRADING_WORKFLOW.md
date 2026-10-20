@@ -328,6 +328,7 @@ workspace/
       similarity-report.txt
       students/<identifier>/
         report.txt
+        runtime-output.diff
         build-output.log
         runtime-output.log
         submission_metadata.json
@@ -451,15 +452,26 @@ in the report. The report should remain quick to scan for manual spreadsheet
 grading while retaining enough evidence for unusual cases.
 
 Each `students/<identifier>/` directory contains the current `report.txt`,
-`build-output.log`, `runtime-output.log`, and `rubric-checklist.md`. The
+`runtime-output.diff`, `build-output.log`, `runtime-output.log`, and
+`rubric-checklist.md`. The runtime diff compares captured student stdout with
+the first TA-generated output reference under `references/teacher/` using
+Git-style unified annotations. Source files are not used for this diff. Binary
+content, skipped execution, missing references, and unreadable inputs receive
+diagnostic content rather than stopping the report. The
 workspace-level `references/rubric-comments.md` contains generated reusable
 guidance, while `comments.md` is the latest compiled comments document. The cohort-level
 `similarity-report.txt` is stored at the workspace root. The cumulative
 `report-summary.md` retains the latest known row for every submission, backed
 by `report-state.json`; `import-summary.md` describes the latest import.
 
-Student imports, teacher imports, reports, and standalone similarity analyses
-each create a history directory under `runs/`, indexed by `runs/index.md`.
+To regenerate only these artifacts from existing runtime logs, run
+`python3 main.py diff-runtime-output --workspace <workspace>`. This command
+does not build or rerun submissions, accepts repeated `--submission` options,
+records its own run-history entry, and archives the regenerated diffs.
+
+Student imports, teacher imports, reports, runtime-output diffs, and standalone
+similarity analyses each create a history directory under `runs/`, indexed by
+`runs/index.md`.
 Each directory contains `run.json`, a `summary.md` for that invocation, and
 archived evidence. Report runs preserve the processed submissions' reports and
 logs; import runs preserve their metadata and warnings. Failures retain their

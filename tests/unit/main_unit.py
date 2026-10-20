@@ -290,7 +290,7 @@ class RubricCommandTests(unittest.TestCase):
                 "group: Root | sum\n"
                 "  rule: R-01 | Missing requirement | deduction=2\n"
                 "    comment_if: applied\n"
-                "      # Please address the missing requirement.\n",
+                "      // Please address the missing requirement.\n",
                 encoding="utf-8",
             )
 
@@ -484,6 +484,165 @@ class WorkspaceReportTests(unittest.TestCase):
                 ).startswith("case diff, whitespace diff (0 differing lines):")
             )
 
+    def test_report_writes_runtime_diff_and_summary_link(self) -> None:
+        """Compare captured stdout with TA output and link the artifact."""
+        from core.workspace_reporter import WorkspaceReporter
+
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            reference = workspace / "references/teacher/expected-output.txt"
+            reference.parent.mkdir(parents=True)
+            reference.write_text("first\nsecond\n", encoding="utf-8")
+            student_root = workspace / "students/student"
+            student_root.mkdir(parents=True)
+            (student_root / "src-files").mkdir()
+            (student_root / "submission_metadata.json").write_text(
+                json.dumps({
+                    "identifier": "student",
+                    "student_files": [],
+                    "required_files": [],
+                    "warnings": [],
+                }),
+                encoding="utf-8",
+            )
+
+            reporter = WorkspaceReporter(workspace)
+            reporter.disable_code_analyzer = True
+            with patch.object(
+                reporter, "_build", return_value=("pass", "build passed\n", None)
+            ), patch.object(
+                reporter,
+                "_run",
+                return_value=("pass", "first\nchanged\n[exit status: 0]\n"),
+            ):
+                result = reporter.report()
+
+            diff_path = student_root / "runtime-output.diff"
+            diff_text = diff_path.read_text(encoding="utf-8")
+            self.assertIn(
+                "diff --git a/references/teacher/expected-output.txt "
+                "b/students/student/runtime-output.log",
+                diff_text,
+            )
+            self.assertIn("-second", diff_text)
+            self.assertIn("+changed", diff_text)
+            self.assertEqual(result.runtime_diffs, (diff_path,))
+            report_text = (student_root / "report.txt").read_text(encoding="utf-8")
+            self.assertIn("Runtime Output Diff", report_text)
+            self.assertIn("different: captured student stdout", report_text)
+            summary_text = (workspace / "report-summary.md").read_text(encoding="utf-8")
+            self.assertIn("Runtime diff", summary_text)
+            self.assertIn("students/student/runtime-output.diff", summary_text)
+            run_diffs = list((workspace / "runs").glob("*/students/student/runtime-output.diff"))
+            self.assertEqual(len(run_diffs), 1)
+            run_summary = next((workspace / "runs").glob("*/summary.md"))
+            self.assertIn(
+                "students/student/runtime-output.diff",
+                run_summary.read_text(encoding="utf-8"),
+            )
+
+    def test_runtime_diff_is_empty_for_identical_output(self) -> None:
+        """Create an empty runtime diff artifact for matching output."""
+        from core.workspace_reporter import WorkspaceReporter
+
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            reference_root = workspace / "references/teacher"
+            reference_root.mkdir(parents=True)
+            (reference_root / "expected-output.txt").write_text(
+                "first\nsecond\n", encoding="utf-8"
+            )
+            student_root = workspace / "students/student"
+            student_root.mkdir(parents=True)
+
+            reporter = WorkspaceReporter(workspace)
+            diff_result = reporter._generate_runtime_diff(
+                student_root, "first\nsecond\n\n[exit status: 0]\n"
+            )
+            diff_path = student_root / "runtime-output.diff"
+            self.assertEqual(diff_path.read_text(encoding="utf-8"), "")
+            self.assertEqual(diff_result.status, "identical")
+
+    def test_runtime_diff_handles_skipped_and_missing_reference(self) -> None:
+        """Record explicit runtime diff diagnostics when inputs are unavailable."""
+        from core.workspace_reporter import WorkspaceReporter
+
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            student_root = workspace / "students/student"
+            student_root.mkdir(parents=True)
+            reporter = WorkspaceReporter(workspace)
+
+            skipped = reporter._generate_runtime_diff(
+                student_root, "Runtime skipped because the build did not pass.\n"
+            )
+            self.assertEqual(skipped.status, "skipped")
+            self.assertIn(
+                "# Status: skipped",
+                skipped.artifact.read_text(encoding="utf-8"),
+            )
+
+            missing = reporter._generate_runtime_diff(student_root, "\n")
+            self.assertEqual(missing.status, "missing reference")
+            self.assertIn(
+                "# Status: missing reference",
+                missing.artifact.read_text(encoding="utf-8"),
+            )
+
+            reference_root = workspace / "references/teacher"
+            reference_root.mkdir(parents=True)
+            (reference_root / "expected-output.txt").write_bytes(b"\x00teacher")
+            binary = reporter._generate_runtime_diff(student_root, "student\n")
+            self.assertEqual(binary.status, "binary")
+            self.assertIn(
+                "# Status: binary",
+                binary.artifact.read_text(encoding="utf-8"),
+            )
+
+    def test_diff_runtime_output_command_uses_existing_runtime_log(self) -> None:
+        """Generate a runtime diff without rebuilding or rerunning a submission."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            reference_root = workspace / "references/teacher"
+            student_root = workspace / "students/student"
+            reference_root.mkdir(parents=True)
+            student_root.mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            (reference_root / "expected-output.txt").write_text(
+                "expected\n", encoding="utf-8"
+            )
+            (student_root / "runtime-output.log").write_text(
+                "actual\n\n[exit status: 0]\n", encoding="utf-8"
+            )
+            (student_root / "submission_metadata.json").write_text(
+                json.dumps({"identifier": "student"}), encoding="utf-8"
+            )
+
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main.diff_runtime_output([
+                    "--workspace", str(workspace), "--submission", "student",
+                ])
+
+            self.assertEqual(result, 0)
+            diff_path = student_root / "runtime-output.diff"
+            diff_text = diff_path.read_text(encoding="utf-8")
+            self.assertIn("-expected", diff_text)
+            self.assertIn("+actual", diff_text)
+            self.assertIn("Runtime diff artifacts generated: 1", output.getvalue())
+            self.assertEqual(
+                len(list((workspace / "runs").glob(
+                    "*/students/student/runtime-output.diff"
+                ))),
+                1,
+            )
+
     def test_report_overlays_teacher_template(self) -> None:
         """Ensure reporting creates build inputs without changing student import."""
         from core.submission_importer import SubmissionImporter
@@ -554,7 +713,7 @@ class WorkspaceReportTests(unittest.TestCase):
                 self.assertIn(section, report_text)
             self.assertIn("Summary: 0 found, 0 missing.", report_text)
             self.assertNotIn("Raw Build Output", report_text)
-            self.assertNotIn("Runtime Output", report_text)
+            self.assertIn("Runtime Output Diff", report_text)
             checklist = workspace / "students" / result.submissions[0].identifier / "rubric-checklist.md"
             self.assertIn("Rubric checklist:", report_text)
             self.assertFalse(checklist.exists())

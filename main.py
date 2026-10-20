@@ -1920,6 +1920,7 @@ def _index_file_choices(workspace: str | Path) -> list[str]:
         "report.txt",
         "build-output.log",
         "runtime-output.log",
+        "runtime-output.diff",
         "rubric-checklist.md",
         "overrides.json",
     ]
@@ -2362,6 +2363,83 @@ def report(arguments: Sequence[str]) -> int:
     return 0
 
 
+def _runtime_diff_parser() -> argparse.ArgumentParser:
+    """Build the parser for the standalone runtime-output diff command.
+
+    :return: Parser describing workspace and submission-selection options.
+    """
+    parser = argparse.ArgumentParser(
+        prog="Grade Checker diff-runtime-output",
+        description=(
+            "Diff existing student runtime output against the TA-generated "
+            "output reference."
+        ),
+    )
+    parser.add_argument(
+        "--workspace",
+        help="Initialized grading workspace directory; prompts if omitted",
+    )
+    parser.add_argument(
+        "--submission",
+        action="append",
+        help="Diff one or more normalized submission identifiers; repeat the option",
+    )
+    return parser
+
+
+def _print_runtime_diff_command(
+    workspace: str, submissions: Sequence[str] | None
+) -> None:
+    """Print the CLI form of a completed runtime-output diff operation.
+
+    :param workspace: Workspace selected for the operation.
+    :param submissions: Selected submission identifiers, or ``None`` for all.
+    """
+    command = [
+        "python3", "main.py", "diff-runtime-output", "--workspace", workspace,
+    ]
+    _append_repeated_options(command, "--submission", submissions or ())
+    _print_equivalent_command(command)
+
+
+def diff_runtime_output(arguments: Sequence[str]) -> int:
+    """Diff existing student runtime logs against the TA output reference.
+
+    :param arguments: Arguments following ``diff-runtime-output``.
+    :return: Zero after all selected runtime diffs are generated.
+    :raises FileNotFoundError: If the selected workspace is not initialized.
+    :raises ValueError: If a requested submission is unavailable.
+    """
+    args = _runtime_diff_parser().parse_args(list(arguments))
+    interactive = not args.workspace
+    workspace_value = (
+        _clean_entered_value(args.workspace)
+        if args.workspace
+        else _select_workspace_interactively()
+    )
+    workspace = Path(workspace_value).expanduser()
+    if not (workspace / "workspace.json").is_file():
+        raise FileNotFoundError(
+            f"Workspace '{workspace}' is not initialized; run create-workspace first."
+        )
+    selected = _resolve_selected_submissions(
+        workspace, args.submission, interactive
+    )
+    results = WorkspaceReporter(workspace).diff_runtime_output(selected)
+    print(
+        f"{_colorize('Runtime diff artifacts generated:', 'green')} "
+        f"{len(results)}"
+    )
+    for result in results:
+        print(
+            f"  {_colorize(result.status + ':', 'cyan')} "
+            f"{_display_workspace_path(workspace, result.artifact)}"
+        )
+    if interactive:
+        _print_runtime_diff_command(str(workspace), selected)
+    return 0
+
+
 def _print_workspace_report_result(result: WorkspaceReportResult) -> None:
     """Print the locations of reports generated for a workspace.
 
@@ -2376,6 +2454,15 @@ def _print_workspace_report_result(result: WorkspaceReportResult) -> None:
         print(
             f"  {_colorize('Report:', 'cyan')} "
             f"{_display_workspace_path(result.workspace, report_path)}"
+        )
+    print(
+        f"{_colorize('Runtime diff artifacts generated:', 'cyan')} "
+        f"{len(result.runtime_diffs)}"
+    )
+    for diff_path in result.runtime_diffs:
+        print(
+            f"  {_colorize('Runtime diff:', 'cyan')} "
+            f"{_display_workspace_path(result.workspace, diff_path)}"
         )
     print(
         f"{_colorize('Summary report:', 'cyan')} "
@@ -2547,6 +2634,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return import_teacher_zip(command_arguments[1:])
     if command_arguments and command_arguments[0] == "report":
         return report(command_arguments[1:])
+    if command_arguments and command_arguments[0] in {
+        "diff-runtime-output", "diff-output"
+    }:
+        return diff_runtime_output(command_arguments[1:])
     if command_arguments and command_arguments[0] == "generate-rubric-checklists":
         return generate_rubric_checklists(command_arguments[1:])
     if command_arguments and command_arguments[0] == "generate-comments":

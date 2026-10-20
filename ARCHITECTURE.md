@@ -120,10 +120,20 @@ report command can process all submissions or one or more normalized submission
 identifiers. Each
 submission report retains the legacy report sections (file headers, configured
 methods, GTest/extra-credit status, and output-check status) while linking to
-the separate build and runtime logs. It clearly marks checks that are not executed by the
-workspace workflow. The
+the separate build and runtime logs. It also records one Git-style unified
+diff artifact beside the report comparing captured student stdout with the
+TA-generated output reference used by the output check. Missing references,
+skipped execution, unreadable inputs, and identical output are recorded as
+explicit diff statuses without stopping other submissions. It clearly marks
+checks that are not executed by the workspace workflow. The
 legacy `<milestone> --report` flag remains a compatibility path for repository
 reporting and does not use the workspace workflow.
+
+The `diff-runtime-output` command reuses the reporter's runtime comparison
+logic without rebuilding or rerunning submissions. It reads each selected
+`students/<submission>/runtime-output.log`, regenerates
+`runtime-output.diff`, records a `diff-runtime-output` run, and archives each
+artifact. `diff-output` is a compatibility alias.
 
 The generated Markdown summaries use links relative to the document that
 contains them. Submission names link to their `students/{identifier}/`
@@ -134,9 +144,10 @@ directories, and run-history entries link to their Markdown snapshots under
 
 `core.run_history.record_run()` owns the lifecycle shared by
 `SubmissionImporter.import_submissions()`,
-`TeacherImporter.import_teacher_archive()`, `WorkspaceReporter.report()`, and
-the standalone `analyze-similarity` handler. Recording in the import/report
-backends keeps interactive invocations, CLI aliases, and Python calls equivalent.
+`TeacherImporter.import_teacher_archive()`, `WorkspaceReporter.report()`,
+`WorkspaceReporter.diff_runtime_output()`, and the standalone
+`analyze-similarity` handler. Recording in the import/report/diff backends
+keeps interactive invocations, CLI aliases, and Python calls equivalent.
 The reporter's embedded similarity check belongs to its report run and does not
 create a second history entry. Help, symlink-index commands, and the legacy
 repository workflow are outside this history.
@@ -194,7 +205,21 @@ overlay behavior for its cohort-level similarity report while keeping grading
 scope in the primary workspace.
 
 Each generated `students/<submission>/` directory contains the student's
-`src-files/`, metadata, report, logs, rubric checklist, and optional overrides.
+`src-files/`, metadata, report, `runtime-output.diff`, logs, rubric checklist,
+and optional overrides.
+
+The reporter compares extracted student stdout with the first TA-generated
+output reference selected from `references/teacher/`, using the same reference
+selection as the existing output check. It stores the result as
+`students/<submission>/runtime-output.diff` using Git's `--no-index` unified
+annotations with workspace-relative `a/` and `b/` paths. The student-side
+annotation identifies `runtime-output.log`, while the compared content is only
+the captured stdout, excluding stderr and the exit-status footer. An identical
+comparison is an empty artifact; skipped execution, a missing reference,
+binary content, and unreadable inputs contain an explicit diagnostic comment
+block. The per-run
+archive stores the artifact alongside the report, and both Markdown summaries
+link to the current or archived artifact as appropriate.
 
 Runtime stdout is compared with the first TA-provided output reference under
 `references/teacher/`. The result is recorded as an exact match, a

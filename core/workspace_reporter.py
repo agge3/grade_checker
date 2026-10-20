@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from typing import Callable, Mapping, TypedDict
 
@@ -42,6 +43,18 @@ class WorkspaceReportResult:
     reports: tuple[Path, ...]
     summary: Path
     similarity_report: Path
+    runtime_diffs: tuple[Path, ...] = ()
+
+
+@dataclass(frozen=True)
+class RuntimeDiffResult:
+    """Describe a runtime-output comparison emitted during reporting."""
+
+    status: str
+    artifact: Path
+    runtime_log: Path
+    reference_path: Path | None
+    detail: str
 
 
 @dataclass(frozen=True)
@@ -115,6 +128,87 @@ class WorkspaceReporter:
         }) as run:
             return self._report(selected, run)
 
+    def diff_runtime_output(
+        self, submissions: Sequence[str] | None = None
+    ) -> tuple[RuntimeDiffResult, ...]:
+        """Regenerate runtime-output diffs from existing submission logs.
+
+        :param submissions: Optional normalized submission identifiers. When
+            omitted, every submission directory is processed.
+        :return: Runtime comparison results in processing order.
+        :raises FileNotFoundError: If the workspace is absent.
+        :raises ValueError: If a selected submission does not exist.
+        :raises OSError: If a diff artifact or run-history record cannot be
+            written.
+        """
+        if not (self.workspace / "workspace.json").is_file():
+            raise FileNotFoundError(
+                f"Workspace '{self.workspace}' is not initialized; run create-workspace first."
+            )
+        students_root = self.workspace / "students"
+        available = sorted(
+            path.name for path in students_root.iterdir() if path.is_dir()
+        ) if students_root.is_dir() else []
+        selected = available if submissions is None else list(dict.fromkeys(submissions))
+        unknown = [identifier for identifier in selected if identifier not in available]
+        if unknown:
+            raise ValueError("Unknown submission(s): " + ", ".join(unknown) + ".")
+        if not selected:
+            raise ValueError(f"No submissions were found in '{students_root}'.")
+
+        results: list[RuntimeDiffResult] = []
+        with record_run(self.workspace, "diff-runtime-output", {
+            "selected_submissions": selected,
+        }) as run:
+            for identifier in selected:
+                submission_root = students_root / identifier
+                runtime_log = submission_root / "runtime-output.log"
+                reference_path = self._find_expected_output_reference()
+                input_paths = [
+                    path for path in (runtime_log, reference_path)
+                    if path is not None and path.is_file()
+                ]
+                run.record_inputs(input_paths)
+                if not runtime_log.is_file():
+                    detail = "The submission has no captured runtime-output.log."
+                    artifact = submission_root / "runtime-output.diff"
+                    self._write_runtime_diff_diagnostic(
+                        artifact, "missing runtime output", runtime_log,
+                        reference_path, detail,
+                    )
+                    result = RuntimeDiffResult(
+                        "missing runtime output", artifact, runtime_log,
+                        reference_path, detail,
+                    )
+                else:
+                    try:
+                        runtime_output = runtime_log.read_text(
+                            encoding="utf-8", errors="replace"
+                        )
+                    except OSError as error:
+                        detail = f"Runtime output could not be read: {error}"
+                        artifact = submission_root / "runtime-output.diff"
+                        self._write_runtime_diff_diagnostic(
+                            artifact, "unreadable", runtime_log,
+                            reference_path, detail,
+                        )
+                        result = RuntimeDiffResult(
+                            "unreadable", artifact, runtime_log,
+                            reference_path, detail,
+                        )
+                    else:
+                        result = self._generate_runtime_diff(
+                            submission_root, runtime_output
+                        )
+                results.append(result)
+                run.manifest["submissions"].append(identifier)
+                if result.artifact.is_file():
+                    run.archive(
+                        result.artifact,
+                        f"students/{identifier}/runtime-output.diff",
+                    )
+        return tuple(results)
+
     def _report(self, selected_submissions: list[str], run: RunRecord) -> WorkspaceReportResult:
         """Produce current reports and archive evidence for a recorded operation.
 
@@ -161,6 +255,7 @@ class WorkspaceReporter:
             f"{local_now.strftime('%Y-%m-%d %H:%M:%S')} ({timezone_name})"
         )
         reports: list[Path] = []
+        runtime_diff_artifacts: list[Path] = []
         summary_rows: list[dict[str, object]] = []
         submission_names = load_submission_names(self.workspace)
         students_root = self.workspace / "students"
@@ -226,8 +321,14 @@ class WorkspaceReporter:
                 report_path.parent.mkdir(parents=True, exist_ok=True)
                 self._write_report(report_path, outcome)
                 reports.append(report_path)
+                runtime_diff = outcome["runtime_diff"]
+                assert isinstance(runtime_diff, RuntimeDiffResult)
+                runtime_diff_artifacts.append(runtime_diff.artifact)
                 run.manifest["submissions"].append(submission_root.name)
-                for filename in ("report.txt", "build-output.log", "runtime-output.log", "submission_metadata.json"):
+                for filename in (
+                    "report.txt", "build-output.log", "runtime-output.log",
+                    "runtime-output.diff", "submission_metadata.json",
+                ):
                     artifact = submission_root / filename
                     if artifact.is_file():
                         run.archive(artifact, f"students/{submission_root.name}/{filename}")
@@ -244,6 +345,7 @@ class WorkspaceReporter:
                     "runtime_status": outcome["runtime_status"],
                     "output_comparison": outcome["output_comparison"],
                     "different_line_count": outcome["different_line_count"],
+                    "runtime_diff_status": runtime_diff.status,
                     "methods_found": legacy_details["methods_found"],
                     "methods_expected": legacy_details["methods_expected"],
                     "required_files_found": self._required_files_found(metadata),
@@ -283,6 +385,7 @@ class WorkspaceReporter:
                 summary_rows, run_time, "Reporting Run Summary",
                 len(summary_rows), available_count,
                 document_path=run_path,
+                artifact_root=run_path.parent,
             ),
             encoding="utf-8",
         )
@@ -291,6 +394,7 @@ class WorkspaceReporter:
                 cumulative_rows, run_time, "Grading Summary",
                 len(summary_rows), available_count, history,
                 document_path=summary,
+                artifact_root=self.workspace,
             ),
             encoding="utf-8",
         )
@@ -299,7 +403,8 @@ class WorkspaceReporter:
         )
         run.archive(similarity_report, "similarity-report.txt")
         return WorkspaceReportResult(
-            self.workspace, tuple(reports), summary, similarity_report
+            self.workspace, tuple(reports), summary, similarity_report,
+            tuple(runtime_diff_artifacts),
         )
 
     @staticmethod
@@ -374,6 +479,7 @@ class WorkspaceReporter:
         total_count: int | None = None,
         history: list[object] | None = None,
         document_path: Path | None = None,
+        artifact_root: Path | None = None,
     ) -> str:
         """Build the Markdown summary table for a reporting run.
 
@@ -384,14 +490,18 @@ class WorkspaceReporter:
         :param total_count: Total submissions known in the workspace.
         :param history: Archived run records to link from the cumulative summary.
         :param document_path: Markdown file receiving the generated content.
+        :param artifact_root: Root containing archived or current student
+            artifacts linked by the summary. Defaults to the workspace root.
         :return: Markdown document content.
         """
         summary_path = document_path or (self.workspace / "report-summary.md")
+        artifact_root = artifact_root or self.workspace
         expected = rows[0] if rows else {}
         headers = [
             "Submission", "Submission status", "Build status", "Runtime status",
             "Output comparison",
             "Differing lines",
+            "Runtime diff",
             f"Methods found (expected: {expected.get('methods_expected', 0)})",
             f"Required files found (expected: {expected.get('required_files_expected', 0)})",
             f"Method headers found (expected: {expected.get('method_headers_expected', 0)})",
@@ -409,6 +519,19 @@ class WorkspaceReporter:
                 self._summary_status(str(row.get("output_comparison", "not available"))),
                 str(row["different_line_count"])
                 if row.get("different_line_count") is not None else "n/a",
+                (
+                    relative_markdown_link(
+                        "runtime-output.diff",
+                        artifact_root / "students" / str(row["submission"])
+                        / "runtime-output.diff",
+                        summary_path,
+                    )
+                    if (
+                        artifact_root / "students" / str(row["submission"])
+                        / "runtime-output.diff"
+                    ).is_file()
+                    else "n/a"
+                ),
                 str(row["methods_found"]), str(row["required_files_found"]),
                 str(row["method_headers_found"]),
             ]
@@ -595,6 +718,8 @@ class WorkspaceReporter:
         update_status("running")
         runtime_status, runtime_output = self._run(build_root, executable, build_status)
         runtime_log.write_text(runtime_output, encoding="utf-8")
+        update_status("generating runtime diff")
+        runtime_diff = self._generate_runtime_diff(submission_root, runtime_output)
         legacy_details = self._collect_legacy_details(
             build_root, metadata.get("student_files", metadata.get("files", []))
         )
@@ -641,10 +766,21 @@ class WorkspaceReporter:
                 "evidence": str(metadata["warnings"]),
                 "automated": True,
             })
+        metadata.pop("source_diffs", None)
         metadata.update({
             "build_workspace": str(build_root),
             "teacher_files": teacher_files,
             "replaced_template_files": replaced_files,
+            "runtime_diff": {
+                "status": runtime_diff.status,
+                "artifact": self._display_workspace_path(runtime_diff.artifact),
+                "runtime_log": self._display_workspace_path(runtime_diff.runtime_log),
+                "reference": (
+                    self._display_workspace_path(runtime_diff.reference_path)
+                    if runtime_diff.reference_path is not None else None
+                ),
+                "detail": runtime_diff.detail,
+            },
             "last_reported_at": run_time,
             "build_log": str(build_log),
             "runtime_log": str(runtime_log),
@@ -667,12 +803,241 @@ class WorkspaceReporter:
             "runtime_status": runtime_status,
             "build_log": build_log,
             "runtime_log": runtime_log,
+            "runtime_diff": runtime_diff,
             "output_comparison": expected_output.split(" (", 1)[0].split(":", 1)[0],
             "different_line_count": different_line_count,
             "criteria": criteria,
             "legacy_details": legacy_details,
             "workflow_flags": workflow_flags,
         }
+
+    def _generate_runtime_diff(
+        self, submission_root: Path, runtime_output: str
+    ) -> RuntimeDiffResult:
+        """Compare captured student stdout with the TA-generated output.
+
+        :param submission_root: Normalized student directory containing the
+            report artifacts.
+        :param runtime_output: Full runtime log captured by the reporter.
+        :return: Runtime comparison status and the generated diff artifact.
+        :raises OSError: If the diff artifact or temporary comparison inputs
+            cannot be written.
+        """
+        artifact = submission_root / "runtime-output.diff"
+        runtime_log = submission_root / "runtime-output.log"
+        reference_path = self._find_expected_output_reference()
+        execution_status = self._runtime_output_status(runtime_output)
+        if execution_status is not None:
+            detail = "Student runtime output was not produced for comparison."
+            self._write_runtime_diff_diagnostic(
+                artifact, execution_status, runtime_log, reference_path, detail
+            )
+            return RuntimeDiffResult(
+                execution_status, artifact, runtime_log, reference_path, detail
+            )
+        if reference_path is None:
+            detail = "No TA-generated output reference was imported."
+            self._write_runtime_diff_diagnostic(
+                artifact, "missing reference", runtime_log, None, detail
+            )
+            return RuntimeDiffResult(
+                "missing reference", artifact, runtime_log, None, detail
+            )
+
+        try:
+            reference_bytes = reference_path.read_bytes()
+            if b"\x00" in reference_bytes or "\x00" in runtime_output:
+                detail = "Binary content is not a runtime text-output comparison."
+                self._write_runtime_diff_diagnostic(
+                    artifact, "binary", runtime_log, reference_path, detail
+                )
+                return RuntimeDiffResult(
+                    "binary", artifact, runtime_log, reference_path, detail
+                )
+            expected_output = reference_bytes.decode("utf-8", errors="replace")
+            actual_output = self._normalize_line_endings(
+                self._extract_program_output(runtime_output)
+            )
+            expected_output = self._normalize_line_endings(expected_output)
+            with tempfile.TemporaryDirectory(
+                prefix=".runtime-diff-", dir=self.workspace
+            ) as temporary_directory:
+                temporary_root = Path(temporary_directory)
+                temporary_reference = temporary_root / "teacher-output"
+                temporary_student = temporary_root / "student-output"
+                temporary_reference.write_text(expected_output, encoding="utf-8")
+                temporary_student.write_text(actual_output, encoding="utf-8")
+                status, diff_output, detail = self._run_git_diff(
+                    temporary_reference, temporary_student
+                )
+                if status != "error":
+                    diff_output = self._rewrite_runtime_diff_paths(
+                        diff_output,
+                        temporary_reference,
+                        temporary_student,
+                        reference_path,
+                        runtime_log,
+                    )
+        except (OSError, UnicodeError) as error:
+            detail = f"Runtime output comparison could not be read: {error}"
+            self._write_runtime_diff_diagnostic(
+                artifact, "unreadable", runtime_log, reference_path, detail
+            )
+            return RuntimeDiffResult(
+                "unreadable", artifact, runtime_log, reference_path, detail
+            )
+
+        if status == "error":
+            self._write_runtime_diff_diagnostic(
+                artifact, "unreadable", runtime_log, reference_path, detail
+            )
+            return RuntimeDiffResult(
+                "unreadable", artifact, runtime_log, reference_path, detail
+            )
+        artifact.write_text(diff_output, encoding="utf-8")
+        comparison_status = "identical" if status == "identical" else "different"
+        return RuntimeDiffResult(
+            comparison_status, artifact, runtime_log, reference_path, detail
+        )
+
+    def _find_expected_output_reference(self) -> Path | None:
+        """Find the first imported TA-generated output reference.
+
+        :return: Stable first reference whose filename identifies it as output,
+            or ``None`` when the teacher reference directory has no such file.
+        """
+        references = self.workspace / "references" / "teacher"
+        candidates = sorted(
+            path for path in references.rglob("*")
+            if path.is_file()
+            and "output" in path.name.lower()
+            and path.suffix.lower() in {".txt", ".log", ".out"}
+        ) if references.is_dir() else []
+        return candidates[0] if candidates else None
+
+    @staticmethod
+    def _runtime_output_status(runtime_output: str) -> str | None:
+        """Classify runtime logs that cannot contain executable stdout.
+
+        :param runtime_output: Full runtime log captured by the reporter.
+        :return: Explicit unavailable status, or ``None`` for executable output.
+        """
+        statuses = (
+            ("Runtime skipped", "skipped"),
+            ("Runtime timed out", "timed out"),
+            ("Runtime could not start", "could not start"),
+        )
+        for prefix, status in statuses:
+            if runtime_output.startswith(prefix):
+                return status
+        return None
+
+    def _rewrite_runtime_diff_paths(
+        self,
+        diff_output: str,
+        temporary_reference: Path,
+        temporary_student: Path,
+        reference_path: Path,
+        runtime_log: Path,
+    ) -> str:
+        """Replace temporary Git input names with useful workspace annotations.
+
+        :param diff_output: Unified diff emitted by Git for temporary files.
+        :param temporary_reference: Temporary TA-output input path.
+        :param temporary_student: Temporary student-output input path.
+        :param reference_path: Imported TA-generated output path.
+        :param runtime_log: Persistent student runtime-log path used as the
+            student-side annotation.
+        :return: Diff text whose headers identify the real workspace inputs.
+        """
+        temporary_reference_path = self._git_diff_path(temporary_reference)
+        temporary_student_path = self._git_diff_path(temporary_student)
+        reference_label = reference_path.relative_to(self.workspace).as_posix()
+        runtime_label = runtime_log.relative_to(self.workspace).as_posix()
+        return diff_output.replace(
+            f"a/{temporary_reference_path}", f"a/{reference_label}"
+        ).replace(
+            f"b/{temporary_student_path}", f"b/{runtime_label}"
+        )
+
+    @staticmethod
+    def _write_runtime_diff_diagnostic(
+        artifact: Path,
+        status: str,
+        runtime_log: Path,
+        reference_path: Path | None,
+        detail: str,
+    ) -> None:
+        """Write an explicit artifact when runtime output cannot be diffed.
+
+        :param artifact: Destination ``runtime-output.diff`` file.
+        :param status: Comparison state shown to the grader.
+        :param runtime_log: Persistent runtime log expected for the submission.
+        :param reference_path: Imported TA output path, if one was found.
+        :param detail: Human-readable reason for the unavailable comparison.
+        """
+        reference_label = str(reference_path) if reference_path else "not found"
+        artifact.write_text(
+            "# Git diff unavailable\n"
+            f"# Status: {status}\n"
+            f"# Student runtime log: {runtime_log}\n"
+            f"# TA-generated output: {reference_label}\n"
+            f"# Details: {detail}\n",
+            encoding="utf-8",
+        )
+
+    def _run_git_diff(
+        self, reference_path: Path | str, student_path: Path | str
+    ) -> tuple[str, str, str]:
+        """Run Git's no-index comparison with stable workspace-relative paths.
+
+        :param reference_path: TA reference file or a null-device path when it
+            is missing.
+        :param student_path: Student file or a null-device path when it is
+            missing.
+        :return: Status (``identical``, ``different``, ``binary difference``,
+            or ``error``), diff text, and diagnostic detail.
+        """
+        arguments = [
+            "git", "diff", "--no-index", "--no-ext-diff", "--no-color",
+            "--unified=3", "--", self._git_diff_path(reference_path),
+            self._git_diff_path(student_path),
+        ]
+        try:
+            result = subprocess.run(
+                arguments,
+                cwd=self.workspace,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            return "error", "", str(error)
+        output = result.stdout
+        if result.returncode == 0:
+            return "identical", output, "Git reported no differences."
+        if result.returncode == 1:
+            if "Binary files" in output:
+                return "binary difference", output, "Git detected binary file differences."
+            return "different", output, "Git unified diff generated."
+        detail = result.stderr.strip() or output.strip() or (
+            f"git diff exited with status {result.returncode}"
+        )
+        return "error", "", detail
+
+    def _git_diff_path(self, path: Path | str) -> str:
+        """Render a comparison path relative to the reporting workspace.
+
+        :param path: Workspace path or null-device path passed to Git.
+        :return: Stable command-line path that avoids absolute workspace names
+            in generated diff annotations.
+        """
+        if isinstance(path, str):
+            return path
+        return path.relative_to(self.workspace).as_posix()
 
     def _collect_workflow_flags(
         self,
@@ -749,16 +1114,10 @@ class WorkspaceReporter:
         """
         if runtime_output.startswith("Runtime skipped"):
             return "skipped: runtime did not execute."
-        references = self.workspace / "references" / "teacher"
-        candidates = sorted(
-            path for path in references.rglob("*")
-            if path.is_file()
-            and "output" in path.name.lower()
-            and path.suffix.lower() in {".txt", ".log", ".out"}
-        ) if references.is_dir() else []
-        if not candidates:
+        reference_path = self._find_expected_output_reference()
+        if reference_path is None:
             return "not available: no expected-output reference was imported."
-        expected = candidates[0].read_text(encoding="utf-8", errors="replace")
+        expected = reference_path.read_text(encoding="utf-8", errors="replace")
         actual_output = self._extract_program_output(runtime_output)
         actual = self._normalize_line_endings(actual_output)
         reference = self._normalize_line_endings(expected)
@@ -789,7 +1148,7 @@ class WorkspaceReporter:
         line_label = "line" if different_lines == 1 else "lines"
         return (
             f"{status} ({different_lines} differing {line_label}): "
-            f"compared with {candidates[0].name}."
+            f"compared with {reference_path.name}."
         )
 
     @staticmethod
@@ -1477,6 +1836,16 @@ class WorkspaceReporter:
             f"Overall method-header summary: {header_found} found, "
             f"{header_missing} missing."
         )
+        runtime_diff = outcome["runtime_diff"]
+        assert isinstance(runtime_diff, RuntimeDiffResult)
+        lines.extend([
+            "", "Runtime Output Diff", "--------------------",
+            f"{runtime_diff.status}: captured student stdout versus TA-generated output",
+            f"  Student runtime log: {WorkspaceReporter._display_report_path(workspace_root, runtime_diff.runtime_log)}",
+            f"  TA-generated output: {WorkspaceReporter._display_report_path(workspace_root, runtime_diff.reference_path) if runtime_diff.reference_path is not None else 'not found'}",
+            f"  Diff artifact: {WorkspaceReporter._display_report_path(workspace_root, runtime_diff.artifact)}",
+            f"  Details: {runtime_diff.detail}",
+        ])
         lines.extend([
             "", "GTest Check", "-----------", str(legacy_details["gtest_check"]),
             "", "Output Check", "------------",

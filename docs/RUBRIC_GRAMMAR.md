@@ -56,11 +56,25 @@ titles distinguish the issues.
 
 ## Conditional comments
 
-Comments are children of the group or rule to which they belong:
+Comments are children of the group or rule to which they belong. Their text
+uses familiar source-code comment tokens:
 
 ~~~text
 comment_if: CONDITION
-  # Comment template text.
+  // Comment template text.
+~~
+
+Block comments and JSDoc comments may contain one or more template lines:
+
+~~~text
+comment_if: applied
+  /* A one-line template. */
+
+comment_if: selected
+  /**
+   * A multiline template.
+   * The leading JSDoc asterisks are removed.
+   */
 ~~~
 
 Supported conditions are:
@@ -70,45 +84,47 @@ Supported conditions are:
 - any_child_applied: at least one child deduction was applied after the
   group's aggregation rules were resolved.
 
-The # marker is part of this grammar. It identifies comment text; it does not
-mean that the line should be ignored. A comment may contain placeholders such
-as {expected}, {actual}, or {component} for the grader to fill in.
+Comments outside a `comment_if` block are ignored, so source notes may be
+placed before declarations or after declarations on the same line. The `#`
+marker is not part of the rubric grammar; it belongs to the generated Markdown
+student checklist. A comment may contain placeholders such as {expected},
+{actual}, or {component} for the grader to fill in.
 
 ## Canonical example
 
 ~~~text
 group: Overall Program Output | sum(cap=50)
   comment_if: any_child_applied
-    # The overall program output incurred one or more deductions.
+    // The overall program output incurred one or more deductions.
 
   group: Test Cases Failed | sum
     comment_if: any_child_applied
-      # One or more required test cases failed.
+      // One or more required test cases failed.
 
     rule: O-TC1 | Test case 1 produces an incorrect result | deduction=10
       comment_if: applied
-        # Test case 1: expected {expected}; observed {actual}.
+        // Test case 1: expected {expected}; observed {actual}.
 
     rule: O-TC2 | Test case 2 produces an incorrect result | deduction=10
       comment_if: applied
-        # Test case 2: expected {expected}; observed {actual}.
+        // Test case 2: expected {expected}; observed {actual}.
 
   group: Output Format | sum(cap=20)
     comment_if: any_child_applied
-      # The program output did not follow the required format.
+      // The program output did not follow the required format.
 
     group: Format Conflict | select(1, highest_deduction)
       rule: OF-01 | Required component is missing | deduction=2
         comment_if: selected
-          # Missing required component: {component}.
+          // Missing required component: {component}.
 
       rule: OF-02 | Component has an incorrect value | deduction=1
         comment_if: selected
-          # {component} was {actual}; expected {expected}.
+          // {component} was {actual}; expected {expected}.
 
       rule: OF-03 | Component has an incorrect format | deduction=1
         comment_if: selected
-          # {component} used {actual_format}; expected {required_format}.
+          // {component} used {actual_format}; expected {required_format}.
 ~~~
 
 For this example, the output deduction is:

@@ -19,11 +19,11 @@ from core.rubric import (
 RUBRIC_TEXT = """\
 group: Overall Program Output | sum(cap=50)
   comment_if: any_child_applied
-    # The overall program output incurred one or more deductions.
+    // The overall program output incurred one or more deductions.
   group: Test Cases Failed | sum
     rule: TC-01 | Test case 1 fails | deduction=10
       comment_if: applied
-        # Expected {expected}; observed {actual}.
+        // Expected {expected}; observed {actual}.
   group: Output Format | sum(cap=20)
     group: Format Conflict | select(1, highest_deduction)
       rule: OF-01 | Missing component | deduction=2
@@ -138,13 +138,45 @@ class RubricTests(unittest.TestCase):
         self.assertEqual(evaluation.selected_rule_ids, {"OF-01"})
 
     def test_rejects_invalid_comment_text(self) -> None:
-        """Reject a comment block that omits the required hash marker."""
+        """Reject a comment block that uses the checklist hash marker."""
         invalid = """\
 group: Root | sum
   rule: R-01 | An issue | deduction=1
     comment_if: applied
-      Missing hash marker
+      # This belongs to the generated student checklist, not the rubric.
 """
 
-        with self.assertRaisesRegex(ValueError, "must start with '#'"):
+        with self.assertRaisesRegex(ValueError, "must use // or /\\* ... \\*/"):
             parse_rubric(invalid)
+
+    def test_supports_line_block_and_jsdoc_comments(self) -> None:
+        """Parse supported source comment styles and retain template text."""
+        rubric_text = """\
+// A source comment before the rubric.
+/* A block source comment. */
+/** A JSDoc source comment. */
+group: Root | sum // A trailing source comment.
+  /* Another source comment. */
+  rule: R-01 | An issue | deduction=1
+    comment_if: applied
+      // Line comment template.
+      /* Inline block template. */
+      /**
+       * JSDoc template line one.
+       * JSDoc template line two.
+       */
+"""
+
+        rubric = parse_rubric(rubric_text)
+        rule = rubric.children[0]
+        self.assertNotIsInstance(rule, RubricGroup)
+        self.assertEqual(len(rule.comments), 1)
+        self.assertEqual(
+            rule.comments[0].lines,
+            (
+                "Line comment template.",
+                "Inline block template.",
+                "JSDoc template line one.",
+                "JSDoc template line two.",
+            ),
+        )

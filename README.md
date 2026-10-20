@@ -240,6 +240,29 @@ runs, provide the workspace directly. Each reporting command also writes a
 submission-only snapshot under `runs/<timestamp>-report/summary.md`;
 `report-state.json` keeps the latest known row for every submission.
 
+For each submission, reporting compares the student's captured runtime stdout
+with the first imported TA-generated output reference under
+`references/teacher/` (the existing reference-selection rule looks for output
+filenames ending in `.txt`, `.log`, or `.out`). It writes a Git-style unified
+diff as `students/<submission>/runtime-output.diff`, beside the complete
+`runtime-output.log`. The per-submission report records the comparison status,
+and both Markdown summaries link directly to the diff artifact. Identical
+output produces an empty `.diff`; skipped execution, missing references, and
+binary or unreadable comparison inputs receive explicit diagnostic content
+instead of stopping the whole report. Source files are not used for this
+comparison.
+
+To regenerate only the runtime diff artifacts from existing logs, without
+building or rerunning submissions, use:
+
+```bash
+python3 main.py diff-runtime-output \
+  --workspace grading-workspaces/milestone2
+```
+
+Repeat `--submission` to limit the command to selected normalized identifiers.
+`diff-output` is also accepted as a short alias.
+
 Generated Markdown summaries use relative links: each student name links to
 that student's `students/<submission>/` directory, and the cumulative summary's
 run history links to the corresponding snapshot under `runs/`. This keeps the
@@ -248,7 +271,7 @@ links working when the workspace is moved.
 ### Workspace run history
 
 Open `runs/index.md` for the chronological history of student imports, teacher
-imports, reports, and standalone similarity analysis. Each operation creates
+imports, reports, runtime-output diffs, and standalone similarity analysis. Each operation creates
 `runs/<timestamp>-<command>/` with:
 
 - `run.json`: application version, resolved options, start/end timestamps with
@@ -320,7 +343,8 @@ corresponding `--allow-incomplete` or `--allow-stale-rubric` option is supplied.
 ### Submission report contents
 
 Each `students/<submission>/` directory contains `src-files/`, metadata,
-reports, logs, a rubric checklist, and optional overrides for that student.
+reports, a `runtime-output.diff` artifact, logs, a rubric checklist, and
+optional overrides for that student.
 
 The reporter compares captured student stdout with the first TA-provided
 output reference in `references/teacher/`. The summary records whether it is

@@ -48,7 +48,7 @@ class RubricComment:
     """Describe a conditional comment attached to a rubric node.
 
     :param condition: The condition that makes the comment applicable.
-    :param lines: Comment-template lines written after the hash marker.
+    :param lines: Comment-template lines extracted from source comments.
     """
 
     condition: str
@@ -152,6 +152,7 @@ _INDENT_WIDTH = 2
 _GROUP_PREFIX = "group:"
 _RULE_PREFIX = "rule:"
 _COMMENT_PREFIX = "comment_if:"
+_COMMENT_TEXT_PREFIX = "__rubric_comment_text__:"
 _CAP_PATTERN = re.compile(r"^sum\(cap=(?P<cap>[0-9]+(?:\.[0-9]+)?)\)$")
 _SELECT_PATTERN = re.compile(
     r"^select\((?P<count>[1-9][0-9]*)(?:,\s*(?P<selection>[a-z_]+))?\)$"
@@ -772,25 +773,154 @@ def _collect_rule_ids(group: RubricGroup) -> set[str]:
 
 
 def _read_entries(text: str) -> list[tuple[int, str, int]]:
-    """Read non-empty rubric lines and validate their indentation.
+    """Read rubric declarations while handling source-language comments.
 
     :param text: Raw rubric text to inspect.
     :return: Tuples containing indentation, content, and one-based line number.
     :raises ValueError: If a line contains tabs or invalid indentation.
+
+    Rubric source comments use ``//`` or ``/* ... */`` syntax, including the
+    ``/** ... */`` form commonly used for JSDoc.  Comment text nested under a
+    ``comment_if`` declaration is retained as a special internal entry so the
+    parser can turn it into reusable feedback.  Hash-prefixed lines are kept as
+    ordinary rubric content and are rejected later; ``#`` belongs to the
+    generated Markdown checklist, not the rubric source language.
     """
     entries: list[tuple[int, str, int]] = []
+    block_mode: str | None = None
+    block_start_line: int | None = None
+    comment_context_indent: int | None = None
+
     for line_number, raw_line in enumerate(text.splitlines(), start=1):
-        if not raw_line.strip():
-            continue
-        if "\t" in raw_line:
+        if "\t" in raw_line and block_mode is None:
             raise ValueError(f"Tabs are not allowed on rubric line {line_number}.")
         indentation = len(raw_line) - len(raw_line.lstrip(" "))
-        if indentation % _INDENT_WIDTH:
+        if block_mode is None and indentation % _INDENT_WIDTH:
             raise ValueError(
                 f"Rubric indentation on line {line_number} must use two-space levels."
             )
-        entries.append((indentation, raw_line.strip(), line_number))
+        content = raw_line[indentation:].strip()
+        if not content:
+            continue
+
+        if block_mode is not None:
+            close_index = content.find("*/")
+            if block_mode == "template":
+                template_text = content if close_index < 0 else content[:close_index]
+                template_text = _normalize_block_comment_text(template_text)
+                if template_text:
+                    entries.append(
+                        (
+                            comment_context_indent + _INDENT_WIDTH
+                            if comment_context_indent is not None
+                            else indentation,
+                            _COMMENT_TEXT_PREFIX + template_text,
+                            line_number,
+                        )
+                    )
+            if close_index < 0:
+                continue
+            block_mode = None
+            block_start_line = None
+            content = content[close_index + 2 :].strip()
+            if not content:
+                continue
+
+        if comment_context_indent is not None and indentation <= comment_context_indent:
+            comment_context_indent = None
+
+        if comment_context_indent is not None and content.startswith("//"):
+            comment_text = content[2:].strip()
+            entries.append(
+                (
+                    indentation,
+                    _COMMENT_TEXT_PREFIX + comment_text,
+                    line_number,
+                )
+            )
+            continue
+
+        if content.startswith("/*"):
+            block_mode = "template" if comment_context_indent is not None else "ignored"
+            opener_length = 3 if content.startswith("/**") else 2
+            block_content = content[opener_length:]
+            close_index = block_content.find("*/")
+            if block_mode == "template":
+                template_text = (
+                    block_content
+                    if close_index < 0
+                    else block_content[:close_index]
+                )
+                template_text = _normalize_block_comment_text(template_text)
+                if template_text:
+                    entries.append(
+                        (
+                            indentation,
+                            _COMMENT_TEXT_PREFIX + template_text,
+                            line_number,
+                        )
+                    )
+            if close_index < 0:
+                block_start_line = line_number
+                continue
+            block_mode = None
+            block_start_line = None
+            content = block_content[close_index + 2 :].strip()
+            if not content:
+                continue
+
+        visible_parts: list[str] = []
+        remaining = content
+        while remaining:
+            line_comment_index = remaining.find("//")
+            block_comment_index = remaining.find("/*")
+            comment_indices = [
+                index
+                for index in (line_comment_index, block_comment_index)
+                if index >= 0
+            ]
+            if not comment_indices:
+                visible_parts.append(remaining)
+                break
+
+            comment_index = min(comment_indices)
+            visible_parts.append(remaining[:comment_index])
+            if comment_index == line_comment_index:
+                break
+
+            block_mode = "ignored"
+            block_start_line = line_number
+            remaining = remaining[comment_index + 2 :]
+            close_index = remaining.find("*/")
+            if close_index < 0:
+                break
+            block_mode = None
+            block_start_line = None
+            remaining = remaining[close_index + 2 :]
+
+        visible_content = "".join(visible_parts).strip()
+        if not visible_content:
+            continue
+        entries.append((indentation, visible_content, line_number))
+        if visible_content.startswith(_COMMENT_PREFIX):
+            comment_context_indent = indentation
+    if block_mode is not None:
+        raise ValueError(
+            f"Unterminated block comment starting on rubric line {block_start_line}."
+        )
     return entries
+
+
+def _normalize_block_comment_text(text: str) -> str:
+    """Normalize one line extracted from a block or JSDoc comment.
+
+    :param text: Raw comment text without the surrounding block delimiters.
+    :return: Comment text without the conventional JSDoc leading asterisk.
+    """
+    normalized = text.strip()
+    if normalized.startswith("*"):
+        normalized = normalized[1:].lstrip()
+    return normalized.rstrip()
 
 
 def _parse_node(
@@ -945,7 +1075,7 @@ def _parse_comment(
     index: int,
     expected_indent: int,
 ) -> tuple[RubricComment, int]:
-    """Parse a conditional comment and its hash-prefixed text lines.
+    """Parse a conditional comment and its source-comment text lines.
 
     :param entries: Non-empty rubric entries with indentation metadata.
     :param index: Index of the comment_if declaration.
@@ -969,15 +1099,15 @@ def _parse_comment(
                 f"Comment text on line {comment_line} must be one level below "
                 "comment_if."
             )
-        if not comment_text.startswith("#"):
+        if not comment_text.startswith(_COMMENT_TEXT_PREFIX):
             raise ValueError(
-                f"Comment text on line {comment_line} must start with '#'."
+                f"Comment text on line {comment_line} must use // or /* ... */."
             )
-        comment_lines.append(comment_text[1:].lstrip())
+        comment_lines.append(comment_text[len(_COMMENT_TEXT_PREFIX):])
         index += 1
     if not comment_lines:
         raise ValueError(
-            f"Comment condition on line {line_number} has no hash-text."
+            f"Comment condition on line {line_number} has no source-comment text."
         )
     return RubricComment(condition, tuple(comment_lines)), index
 
