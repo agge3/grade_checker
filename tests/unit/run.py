@@ -9,6 +9,7 @@ from tests.unit import grader_unit
 from tests.unit import main_unit
 from tests.unit import similarity_unit
 from tests.unit import rubric_unit
+from tests.unit import rubric_language_server_unit
 from tests.unit import run_history_unit
 
 import unittest
@@ -32,6 +33,7 @@ def main():
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(main_unit))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(similarity_unit))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(rubric_unit))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(rubric_language_server_unit))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(run_history_unit))
 
     # Run test suite.

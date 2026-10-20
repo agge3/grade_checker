@@ -273,6 +273,29 @@ class TeacherImportTests(unittest.TestCase):
 class RubricCommandTests(unittest.TestCase):
     """Verify checklist generation and aggregate comment compilation commands."""
 
+    def test_legacy_checklist_notes_are_migrated_once(self) -> None:
+        """Copy legacy checklist notes into notes.txt without overwriting it."""
+        with tempfile.TemporaryDirectory() as directory:
+            student_root = Path(directory) / "student01"
+            student_root.mkdir()
+            checklist = student_root / "rubric-checklist.md"
+            checklist.write_text(
+                "# Rubric Checklist\n\n"
+                "## Overall TA Notes\n\n"
+                "Legacy overall note.\n",
+                encoding="utf-8",
+            )
+
+            notes_path = main._ensure_student_notes_file(student_root, checklist)
+
+            self.assertEqual(notes_path.read_text(encoding="utf-8"), "Legacy overall note.\n")
+            notes_path.write_text("New note.\n", encoding="utf-8")
+            self.assertEqual(
+                main._ensure_student_notes_file(student_root, checklist),
+                notes_path,
+            )
+            self.assertEqual(notes_path.read_text(encoding="utf-8"), "New note.\n")
+
     def test_generate_checklists_and_comments(self) -> None:
         """Create an editable checklist and compile its completed comments."""
         with tempfile.TemporaryDirectory() as directory:
@@ -290,7 +313,7 @@ class RubricCommandTests(unittest.TestCase):
                 "group: Root | sum\n"
                 "  rule: R-01 | Missing requirement | deduction=2\n"
                 "    comment_if: applied\n"
-                "      // Please address the missing requirement.\n",
+                "      > Please address the missing requirement.\n",
                 encoding="utf-8",
             )
 
@@ -306,6 +329,12 @@ class RubricCommandTests(unittest.TestCase):
             self.assertTrue(checklist.is_file())
             checklist_text = checklist.read_text(encoding="utf-8")
             self.assertIn("../../references/rubric-comments.md#r-01", checklist_text)
+            self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist_text)
+            self.assertTrue((student_root / "notes.txt").is_file())
+            self.assertNotIn("## Overall TA Notes", checklist_text)
+            (student_root / "notes.txt").write_text(
+                "Final review complete.\n", encoding="utf-8"
+            )
             checklist.write_text(
                 checklist_text
                 .replace("Grading status: [ ]", "Grading status: [x]")

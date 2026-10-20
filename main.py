@@ -1059,7 +1059,7 @@ def _rubric_digest(text: str) -> str:
 
 
 def _write_generated_file(path: Path, content: str) -> None:
-    """Create a generated Markdown file and its parent directories.
+    """Create a generated text file and its parent directories.
 
     :param path: Destination file to write.
     :param content: Complete UTF-8 text for the file.
@@ -1067,6 +1067,32 @@ def _write_generated_file(path: Path, content: str) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
+
+
+def _ensure_student_notes_file(
+    student_root: Path,
+    checklist_path: Path,
+) -> Path:
+    """Create a per-student notes file without discarding existing notes.
+
+    :param student_root: Directory containing one normalized student submission.
+    :param checklist_path: Checklist that may contain legacy overall notes.
+    :return: Path to the student's plain-text notes file.
+    :raises OSError: If the notes file cannot be read or written.
+    :raises ValueError: If a legacy checklist contains malformed rubric fields.
+    """
+    notes_path = student_root / "notes.txt"
+    if notes_path.is_file():
+        return notes_path
+
+    legacy_notes = ""
+    if checklist_path.is_file():
+        legacy_notes = parse_completed_checklist(
+            checklist_path.read_text(encoding="utf-8")
+        ).overall_notes
+    content = f"{legacy_notes.rstrip()}\n" if legacy_notes else ""
+    _write_generated_file(notes_path, content)
+    return notes_path
 
 
 def _print_rubric_checklist_command(
@@ -1118,6 +1144,7 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
     names = load_submission_names(workspace)
     created: list[Path] = []
     skipped: list[Path] = []
+    notes_created: list[Path] = []
     with record_run(workspace, "generate-rubric-checklists", {
         "rubric": str(rubric_path),
         "overwrite": args.overwrite,
@@ -1138,6 +1165,14 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
         for identifier in selected:
             student_root = workspace / "students" / identifier
             checklist_path = student_root / "rubric-checklist.md"
+            notes_path = student_root / "notes.txt"
+            if not notes_path.is_file():
+                notes_path = _ensure_student_notes_file(
+                    student_root,
+                    checklist_path,
+                )
+                notes_created.append(notes_path)
+                run.archive(notes_path, f"students/{identifier}/notes.txt")
             if checklist_path.exists() and not args.overwrite:
                 skipped.append(checklist_path)
                 continue
@@ -1160,6 +1195,8 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
         run.save()
     print(f"{_colorize('Rubric guidance:', 'green')} {_display_workspace_path(workspace, guidance_path)}")
     print(f"{_colorize('Checklists created:', 'green')} {len(created)}")
+    if notes_created:
+        print(f"{_colorize('Notes files created:', 'green')} {len(notes_created)}")
     if skipped:
         print(
             f"{_colorize('Existing checklists preserved:', 'yellow')} "
@@ -1270,6 +1307,9 @@ def generate_comments(arguments: Sequence[str]) -> int:
                 )
             checklist_paths.append(checklist_path)
             input_paths.append(checklist_path)
+            notes_path = checklist_path.parent / "notes.txt"
+            if notes_path.is_file():
+                input_paths.append(notes_path)
         run.record_inputs(input_paths)
         for identifier, checklist_path in zip(selected, checklist_paths):
             checklist = parse_completed_checklist(
@@ -1288,6 +1328,12 @@ def generate_comments(arguments: Sequence[str]) -> int:
             checklist_link = os.path.relpath(
                 checklist_path, output_path.parent
             ).replace(os.sep, "/")
+            notes_path = checklist_path.parent / "notes.txt"
+            notes_text = (
+                notes_path.read_text(encoding="utf-8").strip()
+                if notes_path.is_file()
+                else None
+            )
             guidance_link = os.path.relpath(
                 guidance_path, output_path.parent
             ).replace(os.sep, "/")
@@ -1297,6 +1343,7 @@ def generate_comments(arguments: Sequence[str]) -> int:
                 display_submission_name(identifier, names),
                 checklist_link,
                 guidance_link,
+                notes_text,
             )))
         rubric_link = os.path.relpath(rubric_path, output_path.parent).replace(os.sep, "/")
         lines = [
@@ -1922,6 +1969,7 @@ def _index_file_choices(workspace: str | Path) -> list[str]:
         "runtime-output.log",
         "runtime-output.diff",
         "rubric-checklist.md",
+        "notes.txt",
         "overrides.json",
     ]
     students_root = Path(workspace).expanduser() / "students"

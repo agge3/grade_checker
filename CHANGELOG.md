@@ -37,10 +37,21 @@ maintainer must not move these entries into a numbered release or change
   TA-generated output, links from Markdown summaries, and records explicit
   diagnostics for skipped execution, missing references, binary content, and
   unreadable comparisons.
+- Added a local VS Code rubric-language extension with TextMate syntax
+  highlighting and parser-backed LSP diagnostics for rubric source files.
+- Added context-aware VS Code completion snippets for rubric declarations,
+  aggregations, conditional comments, and student-facing comment templates.
 
 
 ### Changed
 
+- Made `>` the only marker for student-facing rubric comment templates; `//`
+  and block comments are now treated as internal TA notes and excluded from
+  generated student-facing comments.
+- Rubric indentation now accepts one tab per level, including valid mixed
+  tab-and-space indentation.
+- Student-facing comment text after `>` now uses a lighter theme-aware gray
+  than internal `//` and block comments in the VS Code extension.
 - Import summaries now accumulate the latest status for every known submission,
   matching report-summary behavior with persisted import state and run-history
   links.
@@ -54,6 +65,8 @@ maintainer must not move these entries into a numbered release or change
   `/** ... */` syntax; Markdown `#` remains reserved for generated checklists.
 - Replaced automatically generated per-submission `notes.md` files with the
   rubric checklist as the combined manual grading record.
+- Moved submission-level notes out of the rubric checklist into a per-student
+  `notes.txt` file, while preserving rule-specific comments in the checklist.
 - Updated workspace reports to summarize methods and method documentation
   before listing them, group missing entries before found entries, and show
   line-numbered method-header and method-body documentation evidence.

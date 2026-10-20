@@ -11,7 +11,8 @@ templates; changing the grading rules still requires changing the source rubric.
 
 ## Design rules
 
-- Use exactly two spaces for each indentation level.
+- Use two spaces or one tab for each indentation level. Mixed tabs and spaces
+  are accepted when their combined width is an even number of spaces.
 - The document must contain one root group.
 - A group contains child groups, child rules, and optional comments.
 - A rule is a leaf deduction and may contain optional comments.
@@ -56,25 +57,28 @@ titles distinguish the issues.
 
 ## Conditional comments
 
-Comments are children of the group or rule to which they belong. Their text
-uses familiar source-code comment tokens:
+Comments are children of the group or rule to which they belong. Student-facing
+comment templates use `>` as their canonical marker:
 
 ~~~text
 comment_if: CONDITION
-  // Comment template text.
+  > Comment template text.
 ~~
 
-Block comments and JSDoc comments may contain one or more template lines:
+Internal TA notes use `//`, `/* ... */`, or JSDoc-style block comments and are
+ignored by student-facing guidance and compiled comments. They may appear
+before declarations, after declarations, or inside a `comment_if` block:
 
 ~~~text
 comment_if: applied
-  /* A one-line template. */
+  // Internal note for the TA; it is not shown to students.
+  > A one-line student-facing template.
 
 comment_if: selected
   /**
-   * A multiline template.
-   * The leading JSDoc asterisks are removed.
+   * Internal grading note.
    */
+  > A selected-rule student-facing template.
 ~~~
 
 Supported conditions are:
@@ -86,45 +90,47 @@ Supported conditions are:
 
 Comments outside a `comment_if` block are ignored, so source notes may be
 placed before declarations or after declarations on the same line. The `#`
-marker is not part of the rubric grammar; it belongs to the generated Markdown
+marker is not part of the rubric grammar and belongs to the generated Markdown
 student checklist. A comment may contain placeholders such as {expected},
 {actual}, or {component} for the grader to fill in.
+A `comment_if` block must contain at least one `>` line; a block containing
+only internal notes has no student-facing template and is invalid.
 
 ## Canonical example
 
 ~~~text
 group: Overall Program Output | sum(cap=50)
   comment_if: any_child_applied
-    // The overall program output incurred one or more deductions.
+    > The overall program output incurred one or more deductions.
 
   group: Test Cases Failed | sum
     comment_if: any_child_applied
-      // One or more required test cases failed.
+      > One or more required test cases failed.
 
     rule: O-TC1 | Test case 1 produces an incorrect result | deduction=10
       comment_if: applied
-        // Test case 1: expected {expected}; observed {actual}.
+        > Test case 1: expected {expected}; observed {actual}.
 
     rule: O-TC2 | Test case 2 produces an incorrect result | deduction=10
       comment_if: applied
-        // Test case 2: expected {expected}; observed {actual}.
+        > Test case 2: expected {expected}; observed {actual}.
 
   group: Output Format | sum(cap=20)
     comment_if: any_child_applied
-      // The program output did not follow the required format.
+      > The program output did not follow the required format.
 
     group: Format Conflict | select(1, highest_deduction)
       rule: OF-01 | Required component is missing | deduction=2
         comment_if: selected
-          // Missing required component: {component}.
+          > Missing required component: {component}.
 
       rule: OF-02 | Component has an incorrect value | deduction=1
         comment_if: selected
-          // {component} was {actual}; expected {expected}.
+          > {component} was {actual}; expected {expected}.
 
       rule: OF-03 | Component has an incorrect format | deduction=1
         comment_if: selected
-          // {component} used {actual_format}; expected {required_format}.
+          > {component} used {actual_format}; expected {required_format}.
 ~~~
 
 For this example, the output deduction is:
@@ -152,12 +158,13 @@ python3 main.py generate-rubric-checklists \
 ```
 
 This writes the reusable guidance to
-`references/rubric-comments.md` and an editable
-`students/<submission>/rubric-checklist.md` for each selected submission. The
-checklist contains standard Markdown checkboxes, a completion marker, relative
-links to the guidance, additional comments for each selected rule, and an
-`Overall TA Notes` section. The generated source digest prevents comments from
-being compiled against a changed rubric accidentally.
+`references/rubric-comments.md`, an editable
+`students/<submission>/rubric-checklist.md`, and a plain-text
+`students/<submission>/notes.txt` for each selected submission. The checklist
+contains standard Markdown checkboxes, a completion marker, relative links to
+the guidance, and additional comments for each selected rule. Submission-level
+notes are entered in `notes.txt`. The generated source digest prevents
+comments from being compiled against a changed rubric accidentally.
 
 After every grader has completed the checklists, compile the student comments:
 
@@ -170,5 +177,17 @@ python3 main.py generate-comments \
 The command requires every selected checklist to be marked complete and to
 match the current rubric. Use `--allow-incomplete` or `--allow-stale-rubric`
 only when intentionally reviewing an exception. The aggregate output is
-`comments.md` at the workspace root, while the per-submission checklists remain
-the source of manual grading decisions and student-specific comments.
+`comments.md` at the workspace root, while the per-submission checklists and
+`notes.txt` files remain the sources of manual grading decisions and comments.
+
+## VS Code editing support
+
+The repository includes a local VS Code extension in `vscode-rubric/`. It
+provides syntax coloring for rubric declarations and sends open or changed
+documents to `tools/rubric_language_server.py`. The server calls the same
+`core.rubric.parse_rubric()` function used by Grade Checker and reports parser
+errors as editor diagnostics. It also provides completion snippets for groups,
+rules, conditional comments, aggregations, and `>` student-facing comment
+templates. Student-facing text after `>` is rendered in a lighter gray than
+internal `//` and block comments. See the setup instructions in the main
+`README.md` before launching the extension development host.

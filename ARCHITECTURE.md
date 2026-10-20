@@ -281,11 +281,21 @@ Structured manual deduction rubrics are independent workspace documents. The
 leaf rules. Group aggregation expressions such as `sum(cap=20)` and
 `select(1, highest_deduction)` define how deductions combine. The CLI renders
 the source into `references/rubric-comments.md` and one editable
-`students/<submission>/rubric-checklist.md` per submission. The checklist is
-the single manual grading record: it stores rule selections, additional
-student-specific comments, and overall TA notes while linking to the generated
-guidance instead of copying its master comment text. `generate-comments`
-evaluates all completed checklists and writes the aggregate `comments.md`.
+`students/<submission>/rubric-checklist.md` and `notes.txt` per submission. The
+checklist stores rule selections and additional student-specific comments,
+while `notes.txt` stores overall TA notes. Both link to the generated guidance
+instead of copying its master comment text. `generate-comments` evaluates all
+completed checklists and notes files and writes the aggregate `comments.md`.
+
+The optional local VS Code integration in `vscode-rubric/` adds a TextMate
+grammar for immediate rubric syntax coloring and launches
+`tools/rubric_language_server.py` over stdio. The language server delegates
+validation to `core.rubric.parse_rubric()` and publishes parser failures as
+LSP diagnostics, and supplies context-aware completions for declaration,
+aggregation, condition, and student-facing comment templates. The extension
+adds paired theme-aware decorations so text after `>` appears lighter than
+internal comments. This keeps editor validation aligned with checklist
+generation without adding another rubric parser or Python runtime dependency.
 
 Configuration is passed explicitly to application components. `Fetcher`,
 `Build`, `Grader`, and `Reporter2` receive the configuration they need instead

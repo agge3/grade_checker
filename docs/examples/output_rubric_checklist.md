@@ -4,6 +4,7 @@
 > student-specific details in the additional-comment fields.
 >
 > Review the applicable guidance through the relative links below.
+> Overall notes: [notes.txt](notes.txt)
 
 Student: ____________________________________
 Submission: _________________________________
@@ -45,10 +46,3 @@ Grading status: [ ] complete
           - [ ] **OF-03** Component has an incorrect format — deduct `1`
             - [Rubric guidance](output_rubric_comments.md#of-03)
             - Additional comment: ________________________________________
-
-## Overall TA Notes
-
-Add submission-level notes that do not belong to one specific rubric rule.
-
-- ______________________________________________________________________
-- ______________________________________________________________________

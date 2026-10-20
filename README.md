@@ -328,10 +328,12 @@ python3 main.py generate-rubric-checklists \
 ```
 
 The command writes reusable guidance to
-`references/rubric-comments.md` and checklists to
-`students/<submission>/rubric-checklist.md`. Graders check the applicable
-rules, add submission-specific comments, and finish the `Grading status`
-marker. Existing checklists are preserved unless `--overwrite` is supplied.
+`references/rubric-comments.md`, a checklist to
+`students/<submission>/rubric-checklist.md`, and a plain-text notes file at
+`students/<submission>/notes.txt`. Graders check the applicable rules, add
+submission-specific comments to the checklist, write overall notes in
+`notes.txt`, and finish the `Grading status` marker. Existing checklists and
+notes files are preserved; `--overwrite` replaces only the checklist.
 
 After all graders finish, compile the comments for every student:
 
@@ -344,6 +346,45 @@ python3 main.py generate-comments \
 This creates `comments.md` at the workspace root. Compilation rejects
 unfinished checklists or checklists generated from a changed rubric unless the
 corresponding `--allow-incomplete` or `--allow-stale-rubric` option is supplied.
+
+### VS Code rubric language support
+
+The repository includes a small local VS Code extension under
+`vscode-rubric/`. It highlights `rubric.txt`, `rubric.md`, and `.rubric` files
+and runs the existing `core.rubric.parse_rubric()` parser as an LSP validator.
+Invalid syntax appears as an editor diagnostic on the relevant source line.
+
+Install the JavaScript client dependency once, then start VS Code with the
+extension loaded for this repository:
+
+```bash
+npm install --prefix vscode-rubric
+code --extensionDevelopmentPath="$PWD/vscode-rubric" "$PWD"
+```
+
+Without the `code` command, open this repository normally in VS Code, run
+`npm install --prefix vscode-rubric` in a terminal, then open **Run and Debug**
+and choose **Run Grade Checker Rubric Extension**. Press `F5`; VS Code opens an
+`[Extension Development Host]` window with the rubric server active for this
+workspace.
+
+If the project virtual environment is active, the default `python3` command is
+usually sufficient. Otherwise set `rubric.languageServer.pythonPath` in VS
+Code, for example:
+
+```json
+{
+  "rubric.languageServer.pythonPath": "${workspaceFolder}/.venv/bin/python"
+}
+```
+
+The language server is intentionally local and stdlib-only. Its protocol
+adapter is `tools/rubric_language_server.py`; the TextMate grammar used for
+immediate coloring is `vscode-rubric/syntaxes/rubric.tmLanguage.json`. The
+extension also offers completion snippets for groups, rules, conditional
+comments, aggregations, and `>` student-facing comment templates. Student-
+facing comment text is shown in a lighter gray than internal `//` and block
+comments, with both colors defined for dark, light, and high-contrast themes.
 
 ### Submission report contents
 
@@ -405,7 +446,7 @@ python3 main.py generate-index rubric-checklist.md \
 
 It can also be supplied with `--file` (or `--filepath`). With no filepath, the
 interactive command offers standard report files (`report.txt`, both logs,
-`rubric-checklist.md`, and `overrides.json`), directories found in student submissions
+`rubric-checklist.md`, `notes.txt`, and `overrides.json`), directories found in student submissions
 (such as `src-files/` and `uml-diagrams/`), and configured required student
 submission files. Required student files are linked from each student's
 `src-files/` directory.
@@ -493,9 +534,10 @@ workspaces are selected with an arrow-key multi-select; a custom path can also
 be entered.
 
 Each submission report directory includes an editable `rubric-checklist.md` for
-the grader's manual rule checks, rule-specific additional comments, and overall
-TA notes. The checklist links to `references/rubric-comments.md`, which is
-generated from the authoritative rubric and contains reusable comment templates.
+the grader's manual rule checks and rule-specific additional comments, plus a
+plain-text `notes.txt` file for overall TA notes. The checklist links to
+`references/rubric-comments.md`, which is generated from the authoritative
+rubric and contains reusable comment templates.
 The generated `report.txt` contains automated findings and
 evidence, including file-header, configured-method, and method-documentation
 details, GTest/extra-credit configuration status, and output-check status.

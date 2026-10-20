@@ -2162,6 +2162,7 @@ class WorkspaceReporter:
             "", f"Build log: {WorkspaceReporter._display_report_path(outcome['workspace_root'], outcome['build_log'])}",
             f"Runtime log: {WorkspaceReporter._display_report_path(outcome['workspace_root'], outcome['runtime_log'])}",
             f"Rubric checklist: {WorkspaceReporter._display_report_path(outcome['workspace_root'], report_path.parent / 'rubric-checklist.md')}",
+            f"TA notes: {WorkspaceReporter._display_report_path(outcome['workspace_root'], report_path.parent / 'notes.txt')}",
             f"TA overrides: {WorkspaceReporter._display_report_path(outcome['workspace_root'], report_path.parent / 'overrides.json')}",
         ])
         report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

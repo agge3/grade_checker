@@ -188,7 +188,8 @@ the original archive.
    successes, failures, warnings, evidence, and checks requiring manual review.
 9. The TA generates and completes one Markdown rubric checklist per submission,
    using relative links to the reusable rubric guidance and recording any
-   student-specific or overall notes in that same checklist.
+   student-specific comments in that checklist and overall notes in the
+   submission's `notes.txt` file.
 10. After all checklists are complete, the application compiles the comments for
    every student; the TA transfers the resulting comments and points into the
    spreadsheet. Structured corrections to automated findings remain in
@@ -435,8 +436,8 @@ should provide:
   configuration mismatches, expected-output checks, template-file changes, and
   similarity-analysis status.
 - A per-submission rubric checklist containing manual rule selections,
-  additional comments, and overall TA notes, plus a location for structured
-  overrides.
+  additional comments, plus a separate `notes.txt` file for overall TA notes,
+  and a location for structured overrides.
 
 The application does not calculate points or assign grades. It provides
 information and evidence for each criterion, and the TA decides the points
@@ -502,7 +503,8 @@ points.
 
 The design should support:
 
-- Per-submission rubric checklists with rule-specific and overall notes.
+- Per-submission rubric checklists with rule-specific comments and separate
+  `notes.txt` files for overall notes.
 - Per-criterion finding corrections or annotations with an explanation.
 - A record of the original automated result.
 - Rerunning only one submission when possible.

@@ -19,11 +19,11 @@ from core.rubric import (
 RUBRIC_TEXT = """\
 group: Overall Program Output | sum(cap=50)
   comment_if: any_child_applied
-    // The overall program output incurred one or more deductions.
+    > The overall program output incurred one or more deductions.
   group: Test Cases Failed | sum
     rule: TC-01 | Test case 1 fails | deduction=10
       comment_if: applied
-        // Expected {expected}; observed {actual}.
+        > Expected {expected}; observed {actual}.
   group: Output Format | sum(cap=20)
     group: Format Conflict | select(1, highest_deduction)
       rule: OF-01 | Missing component | deduction=2
@@ -87,9 +87,10 @@ class RubricTests(unittest.TestCase):
         self.assertIn("# Rubric Checklist — Ada Lovelace", checklist)
         self.assertIn("<!-- RUBRIC-SHA256: " + "a" * 64 + " -->", checklist)
         self.assertIn("[Rubric guidance](../../references/rubric-comments.md#of-01)", checklist)
+        self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist)
         self.assertIn("[ ] **OF-01** Missing component", checklist)
         self.assertIn("Additional comment: ________________________________________", checklist)
-        self.assertIn("## Overall TA Notes", checklist)
+        self.assertNotIn("## Overall TA Notes", checklist)
 
     def test_parse_completed_checklist_and_compile_comments(self) -> None:
         """Parse checked rules and compile active plus grader-entered comments."""
@@ -108,22 +109,23 @@ class RubricTests(unittest.TestCase):
                 "Additional comment: observed wrong value",
                 1,
             )
-            .replace(
-                "<!-- Add submission-level notes that do not belong to one specific rule. -->",
-                "<!-- Add submission-level notes that do not belong to one specific rule. -->\nFinal review complete.",
-            )
         )
         parsed = parse_completed_checklist(checklist)
         self.assertTrue(parsed.complete)
         self.assertEqual(parsed.applied_rule_ids, {"TC-01", "OF-01"})
         self.assertEqual(parsed.additional_comments["TC-01"], "observed wrong value")
-        self.assertEqual(parsed.overall_notes, "Final review complete.")
+        self.assertEqual(parsed.overall_notes, "")
 
         evaluation = evaluate_rubric(parse_rubric(RUBRIC_TEXT), set(parsed.applied_rule_ids))
         self.assertEqual(evaluation.deduction, 12)
         self.assertEqual(evaluation.selected_rule_ids, {"TC-01", "OF-01"})
         compiled = render_compiled_comments(
-            RUBRIC_TEXT, parsed, "Ada Lovelace", "checklist.md", "guidance.md"
+            RUBRIC_TEXT,
+            parsed,
+            "Ada Lovelace",
+            "checklist.md",
+            "guidance.md",
+            "Final review complete.",
         )
         self.assertIn("observed wrong value", compiled)
         self.assertIn("Final review complete.", compiled)
@@ -146,11 +148,25 @@ group: Root | sum
       # This belongs to the generated student checklist, not the rubric.
 """
 
-        with self.assertRaisesRegex(ValueError, "must use // or /\\* ... \\*/"):
+        with self.assertRaisesRegex(ValueError, "must start with >"):
             parse_rubric(invalid)
 
+    def test_supports_greater_than_student_facing_comments(self) -> None:
+        """Parse the canonical greater-than comment-template marker."""
+        rubric_text = """\
+group: Root | sum
+  rule: R-01 | An issue | deduction=1
+    comment_if: applied
+      > Explain the issue to the student.
+"""
+
+        rubric = parse_rubric(rubric_text)
+        rule = rubric.children[0]
+
+        self.assertEqual(rule.comments[0].lines, ("Explain the issue to the student.",))
+
     def test_supports_line_block_and_jsdoc_comments(self) -> None:
-        """Parse supported source comment styles and retain template text."""
+        """Ignore internal comments while retaining student-facing templates."""
         rubric_text = """\
 // A source comment before the rubric.
 /* A block source comment. */
@@ -159,12 +175,12 @@ group: Root | sum // A trailing source comment.
   /* Another source comment. */
   rule: R-01 | An issue | deduction=1
     comment_if: applied
-      // Line comment template.
+      // Internal line comment.
       /* Inline block template. */
       /**
-       * JSDoc template line one.
-       * JSDoc template line two.
+       * Internal JSDoc note.
        */
+      > Student-facing template.
 """
 
         rubric = parse_rubric(rubric_text)
@@ -174,9 +190,24 @@ group: Root | sum // A trailing source comment.
         self.assertEqual(
             rule.comments[0].lines,
             (
-                "Line comment template.",
-                "Inline block template.",
-                "JSDoc template line one.",
-                "JSDoc template line two.",
+                "Student-facing template.",
             ),
         )
+        guidance = render_rubric_guidance(rubric_text, "rubric.txt")
+        self.assertIn("Student-facing template.", guidance)
+        self.assertNotIn("Internal line comment.", guidance)
+        self.assertNotIn("Internal JSDoc note.", guidance)
+
+    def test_supports_tabs_as_indentation_levels(self) -> None:
+        """Treat one tab as one two-space rubric indentation level."""
+        rubric_text = """\
+group: Root | sum
+\tgroup: Output | sum
+\t\trule: R-01 | Missing output | deduction=2
+"""
+
+        rubric = parse_rubric(rubric_text)
+
+        self.assertIsInstance(rubric.children[0], RubricGroup)
+        self.assertEqual(rubric.children[0].title, "Output")
+        self.assertEqual(rubric.children[0].children[0].identifier, "R-01")

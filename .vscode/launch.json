@@ -5,6 +5,15 @@
 	"version": "0.2.0",
 	"configurations": [
 		{
+			"name": "Run Grade Checker Rubric Extension",
+			"type": "extensionHost",
+			"request": "launch",
+			"args": [
+				"--extensionDevelopmentPath=${workspaceFolder}/vscode-rubric",
+				"${workspaceFolder}"
+			]
+		},
+		{
 			"name": "(lldb) Launch",
 			"type": "lldb",
 			"request": "launch",

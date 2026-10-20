@@ -1,0 +1,69 @@
+{
+  "name": "Grade Checker Rubric",
+  "scopeName": "source.rubric",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#student-comment" },
+    { "include": "#group" },
+    { "include": "#rule" },
+    { "include": "#comment-if" },
+    { "include": "#numbers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.rubric",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.rubric",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "student-comment": {
+      "match": "^([ \\t]*)(>)([ \\t]?)(.*)$",
+      "captures": {
+        "2": { "name": "punctuation.definition.comment.rubric" },
+        "4": { "name": "comment.line.rubric" }
+      }
+    },
+    "group": {
+      "match": "^([ \\t]*)(group)(:)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(sum(?:\\(cap=[0-9]+(?:\\.[0-9]+)?\\))?|select\\([1-9][0-9]*(?:,[ \\t]*highest_deduction)?\\))[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.group.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "entity.name.section.rubric" },
+        "7": { "name": "punctuation.separator.rubric" },
+        "9": { "name": "support.function.aggregation.rubric" }
+      }
+    },
+    "rule": {
+      "match": "^([ \\t]*)(rule)(:)([ \\t]*)([A-Za-z0-9_.-]+)([ \\t]*)(\\|)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(deduction=)([0-9]+(?:\\.[0-9]+)?)[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.rule.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "entity.name.function.rule.rubric" },
+        "7": { "name": "punctuation.separator.rubric" },
+        "9": { "name": "string.unquoted.title.rubric" },
+        "11": { "name": "punctuation.separator.rubric" },
+        "13": { "name": "keyword.operator.deduction.rubric" },
+        "14": { "name": "constant.numeric.deduction.rubric" }
+      }
+    },
+    "comment-if": {
+      "match": "^([ \\t]*)(comment_if)(:)([ \\t]*)(applied|selected|any_child_applied)[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.comment.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "support.constant.condition.rubric" }
+      }
+    },
+    "numbers": {
+      "match": "(?<![A-Za-z0-9_.-])[0-9]+(?:\\.[0-9]+)?(?![A-Za-z0-9_.-])",
+      "name": "constant.numeric.rubric"
+    }
+  }
+}

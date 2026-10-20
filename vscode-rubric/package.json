@@ -1,0 +1,69 @@
+{
+  "name": "grade-checker-rubric-language",
+  "displayName": "Grade Checker Rubric Language",
+  "description": "Syntax highlighting and parser diagnostics for Grade Checker rubric files.",
+  "version": "0.1.0",
+  "publisher": "grade-checker-local",
+  "license": "UNLICENSED",
+  "main": "./extension.js",
+  "engines": {
+    "vscode": ">=1.85.0"
+  },
+  "activationEvents": [
+    "onLanguage:rubric"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "rubric",
+        "aliases": ["Grade Checker Rubric", "rubric"],
+        "extensions": [".rubric"],
+        "filenames": ["rubric.txt", "rubric.md"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rubric",
+        "scopeName": "source.rubric",
+        "path": "./syntaxes/rubric.tmLanguage.json"
+      }
+    ],
+    "colors": [
+      {
+        "id": "rubric.studentCommentForeground",
+        "description": "Foreground color for student-facing rubric comment text.",
+        "defaults": {
+          "dark": "#b8c0ca",
+          "light": "#7b8490",
+          "highContrast": "#d8dee9"
+        }
+      },
+      {
+        "id": "rubric.internalCommentForeground",
+        "description": "Foreground color for ignored internal rubric comments.",
+        "defaults": {
+          "dark": "#6b7280",
+          "light": "#4b5563",
+          "highContrast": "#8b949e"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Grade Checker Rubric",
+      "properties": {
+        "rubric.languageServer.pythonPath": {
+          "type": "string",
+          "default": "python3",
+          "description": "Python executable used to launch the local rubric language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --check extension.js"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}
