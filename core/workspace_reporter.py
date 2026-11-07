@@ -59,7 +59,7 @@ class RuntimeDiffResult:
 
 @dataclass(frozen=True)
 class _CppMethodMatch:
-    """Represent a method-like declaration found by the source parser."""
+    """Represent an implemented method found by the source parser."""
 
     class_name: str
     method_name: str
@@ -1577,8 +1577,9 @@ class WorkspaceReporter:
 
         This intentionally provides the small subset of parsing needed by the
         report: it tracks class bodies, qualified names, balanced parentheses,
-        and declaration/definition terminators. Comments and literals are
-        masked before tokenization, so text resembling a method does not count.
+        and method-definition bodies. Comments and literals are masked before
+        tokenization, so text resembling a method does not count. A declaration
+        without a body is deliberately not considered an implementation.
         """
         matches: dict[tuple[str, str], list[_CppMethodMatch]] = {}
         for source_file in source_files:
@@ -1762,11 +1763,11 @@ class WorkspaceReporter:
 
     @staticmethod
     def _looks_like_method(tokens: list[_CppToken], close_index: int) -> bool:
-        """Check whether a parenthesized token sequence has declaration syntax.
+        """Check whether a parenthesized token sequence has implementation syntax.
 
         :param tokens: Token stream being searched.
         :param close_index: Index of the closing parameter delimiter.
-        :return: ``True`` for a declaration or definition terminator.
+        :return: ``True`` when a method body begins after the parameters.
         """
         return WorkspaceReporter._method_terminator_index(tokens, close_index) is not None
 
@@ -1774,11 +1775,11 @@ class WorkspaceReporter:
     def _method_terminator_index(
         tokens: list[_CppToken], close_index: int
     ) -> int | None:
-        """Locate the declaration or definition terminator after parameters.
+        """Locate a method body after the parameter list and qualifiers.
 
         :param tokens: Token stream being searched.
         :param close_index: Index of the closing parameter delimiter.
-        :return: Index of the method terminator, or ``None`` for other calls.
+        :return: Index of the opening body brace, or ``None`` when no body exists.
         """
         index = close_index + 1
         allowed = {"const", "noexcept", "override", "final", "&", "&&"}
@@ -1786,11 +1787,7 @@ class WorkspaceReporter:
             index += 1
         if index >= len(tokens):
             return None
-        if tokens[index].value in {"{", ";"}:
-            return index
-        if tokens[index].value in {"=", ":", "->"}:
-            return index
-        return None
+        return index if tokens[index].value == "{" else None
 
     @staticmethod
     def _file_header_content(source_file: Path) -> str | None:

@@ -419,7 +419,7 @@ class WorkspaceReportTests(unittest.TestCase):
         )
 
     def test_method_search_parses_cpp_structure(self) -> None:
-        """Recognize flexible method syntax without matching comments or strings."""
+        """Recognize implementations without matching comments or strings."""
         from core.workspace_reporter import WorkspaceReporter
 
         with tempfile.TemporaryDirectory() as directory:
@@ -448,6 +448,39 @@ class WorkspaceReportTests(unittest.TestCase):
             self.assertIn(("Widget", "splitDefinition"), matches)
             self.assertNotIn(("Widget", "commentOnly"), matches)
             self.assertNotIn(("Widget", "stringOnly"), matches)
+
+    def test_method_search_requires_an_implementation_body(self) -> None:
+        """Exclude declarations and special member declarations from method findings."""
+        from core.workspace_reporter import WorkspaceReporter
+
+        with tempfile.TemporaryDirectory() as directory:
+            source_file = Path(directory) / "widget.cpp"
+            source_file.write_text(
+                """
+                class Widget {
+                public:
+                    int declarationOnly(int value) const;
+                    virtual int pureVirtual() = 0;
+                    int defaulted() = default;
+                    int deleted() = delete;
+                    int inlineImplementation(int value) const { return value; }
+                };
+
+                int Widget::outOfLineImplementation(int value) {
+                    return value;
+                }
+                """,
+                encoding="utf-8",
+            )
+
+            matches = WorkspaceReporter._parse_cpp_methods([source_file])
+
+            self.assertNotIn(("Widget", "declarationOnly"), matches)
+            self.assertNotIn(("Widget", "pureVirtual"), matches)
+            self.assertNotIn(("Widget", "defaulted"), matches)
+            self.assertNotIn(("Widget", "deleted"), matches)
+            self.assertIn(("Widget", "inlineImplementation"), matches)
+            self.assertIn(("Widget", "outOfLineImplementation"), matches)
 
     def test_method_header_does_not_include_previous_implementation(self) -> None:
         """Keep one-line method documentation separate from prior method bodies."""

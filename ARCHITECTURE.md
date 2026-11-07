@@ -132,7 +132,9 @@ checks that are not executed by the workspace workflow. The
 legacy `<milestone> --report` flag remains a compatibility path for repository
 reporting and does not use the workspace workflow.
 
-Workspace method reporting keeps method existence separate from method
+Workspace method reporting treats a configured method as present only when the
+student source contains an implementation body; declarations alone do not
+satisfy the method check. Method existence remains separate from method
 documentation evidence. Both sections place overall and per-class summaries
 before missing and found groups, in that order. Documentation evidence is collected from the
 method header (including immediately preceding header comments) and comments

@@ -541,8 +541,10 @@ rubric and contains reusable comment templates.
 The generated `report.txt` contains automated findings and
 evidence, including file-header, configured-method, and method-documentation
 details, GTest/extra-credit configuration status, and output-check status.
-Method and method-documentation findings are summarized before their listings
-and grouped into missing entries followed by found entries. Method documentation evidence shows
+Configured methods require an implementation body in the student source; a
+declaration without a body does not satisfy the method check. Method and
+method-documentation findings are summarized before their listings and grouped
+into missing entries followed by found entries. Method documentation evidence shows
 the source line numbers for the method header and any comments inside the
 method body; header sections use `(line N):` on the section label and body
 comment blocks use the same marker on the preceding line. Empty evidence
