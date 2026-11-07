@@ -110,5 +110,11 @@
 	],
 	"files": [
 		"milestone4.json"
-	]
+	],
+	"submission": {
+		"required_files": [
+			"binary_search_tree.cpp"
+		],
+		"optional_files": ["README.md"]
+	}
 }
