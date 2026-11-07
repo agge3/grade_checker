@@ -208,8 +208,8 @@ class RunHistoryTests(unittest.TestCase):
                     target = unquote(link.split("#", 1)[0]) or markdown.name
                     self.assertTrue((markdown.parent / target).exists(), (markdown, link))
 
-    def test_partial_import_failure_records_completed_submissions(self) -> None:
-        """Preserve earlier imported students and the error when a later one collides."""
+    def test_existing_import_cancels_before_writes(self) -> None:
+        """Cancel a conflicting import before creating partial student output."""
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             create_workspace(workspace)
@@ -218,16 +218,80 @@ class RunHistoryTests(unittest.TestCase):
             with ZipFile(archive_path, "w") as archive:
                 archive.writestr("alice_101_1_submission.cpp", "int main() {}")
                 archive.writestr("bob_102_1_submission.cpp", "int main() {}")
-            with self.assertRaises(FileExistsError):
+            with self.assertRaisesRegex(FileExistsError, "no files were changed"):
                 SubmissionImporter(archive_path, workspace, "submission.cpp").import_submissions()
-            manifest = next((workspace / "runs").glob("*/run.json"))
-            record = json.loads(manifest.read_text())
-            self.assertEqual(record["status"], "failed")
-            self.assertEqual(record["submissions"], ["alice_101"])
-            self.assertIn("FileExistsError", record["error"])
-            self.assertIsNotNone(record["finished_at"])
-            self.assertIn("failed", (workspace / "runs/index.md").read_text())
-            self.assertTrue((manifest.parent / "students/alice_101/submission_metadata.json").exists())
+            self.assertFalse((workspace / "students/alice_101").exists())
+            self.assertTrue((workspace / "students/bob_102").is_dir())
+            self.assertFalse(list((workspace / "runs").glob("*/run.json")))
+
+    def test_override_archives_replaced_submission_files(self) -> None:
+        """Archive existing student files before replacing their workspace."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace"
+            create_workspace(workspace)
+            existing_file = workspace / "students/alice_101/src-files/submission.cpp"
+            existing_file.parent.mkdir(parents=True)
+            existing_file.write_text("old", encoding="utf-8")
+            old_archive = workspace / "raw/submissions.zip"
+            old_archive.write_bytes(b"old archive")
+            archive_path = root / "submissions.zip"
+            with ZipFile(archive_path, "w") as archive:
+                archive.writestr("alice_101_1_submission.cpp", "new")
+
+            result = SubmissionImporter(
+                archive_path,
+                workspace,
+                "submission.cpp",
+                existing_policy="override",
+            ).import_submissions()
+
+            self.assertEqual(
+                existing_file.read_text(encoding="utf-8"), "new"
+            )
+            self.assertEqual(result.skipped_submissions, [])
+            run = next((workspace / "runs").glob("*/run.json"))
+            record = json.loads(run.read_text())
+            self.assertIn(
+                "overridden/students/alice_101/src-files/submission.cpp",
+                record["artifacts"],
+            )
+            self.assertIn("overridden/raw/submissions.zip", record["artifacts"])
+            archived = run.parent / "overridden/students/alice_101/src-files/submission.cpp"
+            self.assertEqual(archived.read_text(encoding="utf-8"), "old")
+            self.assertEqual(
+                (run.parent / "overridden/raw/submissions.zip").read_bytes(),
+                b"old archive",
+            )
+
+    def test_new_policy_skips_existing_and_preserves_raw_archive(self) -> None:
+        """Import only new submissions and rename a conflicting raw archive."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace"
+            create_workspace(workspace)
+            existing_file = workspace / "students/alice_101/src-files/submission.cpp"
+            existing_file.parent.mkdir(parents=True)
+            existing_file.write_text("old", encoding="utf-8")
+            old_archive = workspace / "raw/submissions.zip"
+            old_archive.write_bytes(b"old archive")
+            archive_path = root / "submissions.zip"
+            with ZipFile(archive_path, "w") as archive:
+                archive.writestr("alice_101_1_submission.cpp", "new")
+                archive.writestr("bob_102_1_submission.cpp", "new")
+
+            result = SubmissionImporter(
+                archive_path,
+                workspace,
+                "submission.cpp",
+                existing_policy="new",
+            ).import_submissions()
+
+            self.assertEqual(result.skipped_submissions, ["alice_101"])
+            self.assertEqual(existing_file.read_text(encoding="utf-8"), "old")
+            self.assertTrue((workspace / "students/bob_102").is_dir())
+            self.assertEqual(result.raw_archive, workspace / "raw/submissions-2.zip")
+            self.assertEqual(old_archive.read_bytes(), b"old archive")
 
     def test_legacy_state_and_history_survive_first_new_report(self) -> None:
         """Upgrade older workspaces while retaining their existing history files."""

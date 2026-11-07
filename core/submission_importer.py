@@ -8,12 +8,24 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-from typing import Iterable, Mapping, TypedDict
+from typing import Iterable, Literal, Mapping, TypedDict
 from zipfile import BadZipFile, ZipFile
 
 from core.markdown import relative_markdown_link, relative_markdown_path
 from core.run_history import RunRecord, record_run
 from core.submission_names import display_submission_name, load_submission_names, sync_submission_names
+
+
+ExistingImportPolicy = Literal["cancel", "override", "new"]
+
+
+@dataclass(frozen=True)
+class ExistingImportConflict:
+    """Describe an existing student workspace that an import may replace."""
+
+    identifier: str
+    workspace: Path
+    files: tuple[Path, ...]
 
 
 @dataclass(frozen=True)
@@ -37,6 +49,7 @@ class ImportResult:
     warnings: list[str] = field(default_factory=list)
     raw_archive: Path | None = None
     summary: Path | None = None
+    skipped_submissions: list[str] = field(default_factory=list)
 
 
 class ImportSummaryRow(TypedDict):
@@ -59,6 +72,8 @@ class SubmissionImporter:
     :param optional_filenames: Files that may accompany the required file.
     :param selected_submissions: Optional source names or normalized identifiers
         to import; when omitted, every discovered submission is imported.
+    :param existing_policy: Action to take when a submission workspace already
+        exists: cancel, replace it, or skip it.
     """
 
     def __init__(
@@ -70,6 +85,7 @@ class SubmissionImporter:
         required_filenames: Iterable[str] | None = None,
         structured_submissions: bool = False,
         selected_submissions: Iterable[str] | None = None,
+        existing_policy: ExistingImportPolicy = "cancel",
     ) -> None:
         self.archive_path = Path(archive_path)
         self.output_root = Path(output_root)
@@ -80,6 +96,56 @@ class SubmissionImporter:
         )
         self.structured_submissions = structured_submissions
         self.selected_submissions = frozenset(selected_submissions or ())
+        if existing_policy not in {"cancel", "override", "new"}:
+            raise ValueError(f"Unsupported existing import policy: {existing_policy}")
+        self.existing_policy = existing_policy
+
+    def raw_archive_path(self) -> Path:
+        """Return the normal workspace path for the imported raw archive.
+
+        :return: Path under ``raw/`` using the input archive's filename.
+        """
+        return self.output_root / "raw" / self.archive_path.name
+
+    def existing_conflicts(self) -> list[ExistingImportConflict]:
+        """Find imported submissions that already have workspace directories.
+
+        :return: Existing submission workspaces in the same order they would
+            be processed by the import.
+        :raises FileNotFoundError: If the input ZIP does not exist.
+        :raises ValueError: If the archive is invalid or contains unsafe paths.
+        """
+        if not self.archive_path.is_file():
+            raise FileNotFoundError(
+                f"Student-canvas-submissions '{self.archive_path}' was not found."
+            )
+        try:
+            with ZipFile(self.archive_path) as archive:
+                entries = self._safe_entries(archive)
+                conflicts: list[ExistingImportConflict] = []
+                used_names: dict[str, int] = {}
+                for source_name, _members in self._discover_groups(entries):
+                    if self.selected_submissions and not self._is_selected(source_name):
+                        continue
+                    identifier = self._unique_name(
+                        self._internal_name(source_name), used_names
+                    )
+                    workspace = self.output_root / "students" / identifier
+                    if not workspace.exists():
+                        continue
+                    files = tuple(
+                        sorted(
+                            path for path in workspace.rglob("*") if path.is_file()
+                        )
+                    )
+                    conflicts.append(
+                        ExistingImportConflict(identifier, workspace, files)
+                    )
+                return conflicts
+        except BadZipFile as error:
+            raise ValueError(
+                f"Student-canvas-submissions '{self.archive_path}' is not a valid ZIP file."
+            ) from error
 
     def available_submissions(self) -> list[str]:
         """List source names that can be selected from the input archive.
@@ -112,6 +178,21 @@ class SubmissionImporter:
         """
         if not self.archive_path.is_file():
             raise FileNotFoundError(f"Student-canvas-submissions '{self.archive_path}' was not found.")
+        conflicts = self.existing_conflicts()
+        raw_archive = self.raw_archive_path()
+        raw_conflict = (
+            raw_archive.exists()
+            and raw_archive.resolve() != self.archive_path.resolve()
+        )
+        if self.existing_policy == "cancel" and (conflicts or raw_conflict):
+            paths = [str(conflict.workspace) for conflict in conflicts]
+            if raw_conflict:
+                paths.append(str(raw_archive))
+            raise FileExistsError(
+                "Existing import data was found; no files were changed. "
+                "Choose an override or new-only policy. Affected paths: "
+                + ", ".join(paths)
+            )
         with record_run(self.output_root, operation_name, {
             "archive": str(self.archive_path.resolve()),
             "required_filename": self.required_filename,
@@ -119,6 +200,7 @@ class SubmissionImporter:
             "optional_files": sorted(self.optional_filenames),
             "structured_submissions": self.structured_submissions,
             "selected_submissions": sorted(self.selected_submissions),
+            "existing_policy": self.existing_policy,
         }) as run:
             run.record_inputs([self.archive_path])
             result = self._import_submissions(run)
@@ -171,9 +253,11 @@ class SubmissionImporter:
         :raises OSError: If input files cannot be read or outputs cannot be written.
         """
         self.output_root.mkdir(parents=True, exist_ok=True)
-        raw_archive = self.output_root / "raw" / self.archive_path.name
+        raw_archive = self._raw_archive_destination()
         raw_archive.parent.mkdir(parents=True, exist_ok=True)
         if self.archive_path.resolve() != raw_archive.resolve():
+            if self.existing_policy == "override" and raw_archive.is_file():
+                run.archive(raw_archive, f"overridden/raw/{raw_archive.name}")
             shutil.copy2(self.archive_path, raw_archive)
 
         try:
@@ -185,9 +269,21 @@ class SubmissionImporter:
                 for source_name, members in groups:
                     if self.selected_submissions and not self._is_selected(source_name):
                         continue
-                    submission = self._import_group(
-                        archive, source_name, members, names
+                    preferred_name = self._internal_name(source_name)
+                    occurrence = names.get(preferred_name, 0)
+                    planned_identifier = (
+                        preferred_name
+                        if occurrence == 0
+                        else f"{preferred_name}-{occurrence + 1}"
                     )
+                    submission = self._import_group(
+                        archive, source_name, members, names, run
+                    )
+                    if submission is None:
+                        result.skipped_submissions.append(
+                            planned_identifier
+                        )
+                        continue
                     result.submissions.append(submission)
                     run.manifest["submissions"].append(submission.identifier)
                     run.archive(
@@ -200,8 +296,20 @@ class SubmissionImporter:
                     )
                     run.manifest["warnings"] = list(result.warnings)
                     run.save()
-                if not result.submissions:
+                if not result.submissions and not result.skipped_submissions:
                     result.warnings.append("The student-canvas-submissions contains no files.")
+                elif result.skipped_submissions:
+                    if result.submissions:
+                        result.warnings.append(
+                            "Existing submissions were skipped: "
+                            + ", ".join(result.skipped_submissions)
+                            + "."
+                        )
+                    else:
+                        result.warnings.append(
+                            "No new submissions were imported; existing submissions "
+                            "were skipped."
+                        )
                 sync_submission_names(
                     self.output_root,
                     [submission.identifier for submission in result.submissions],
@@ -210,6 +318,27 @@ class SubmissionImporter:
                 return result
         except BadZipFile as error:
             raise ValueError(f"Student-canvas-submissions '{self.archive_path}' is not a valid ZIP file.") from error
+
+    def _raw_archive_destination(self) -> Path:
+        """Choose the raw archive path without overwriting in new-only mode.
+
+        :return: Destination path for the preserved raw archive.
+        """
+        destination = self.raw_archive_path()
+        if (
+            not destination.exists()
+            or destination.resolve() == self.archive_path.resolve()
+            or self.existing_policy != "new"
+        ):
+            return destination
+        index = 2
+        while True:
+            candidate = destination.with_name(
+                f"{destination.stem}-{index}{destination.suffix}"
+            )
+            if not candidate.exists():
+                return candidate
+            index += 1
 
     def _is_selected(self, source_name: str) -> bool:
         """Determine whether a discovered submission was requested.
@@ -580,18 +709,27 @@ class SubmissionImporter:
         source_name: str,
         members: list[str],
         used_names: dict[str, int],
-    ) -> Submission:
+        run: RunRecord,
+    ) -> Submission | None:
         """Normalize one discovered submission and write its metadata.
 
         :param archive: Open bulk ZIP containing the submission.
         :param source_name: Original Canvas filename or nested submission name.
         :param members: Archive members belonging to this submission.
         :param used_names: Previously allocated internal names.
-        :return: The normalized submission record.
+        :param run: Active operation used to preserve files before override.
+        :return: The normalized submission record, or ``None`` when an existing
+            submission is skipped in new-only mode.
         """
         preferred_name = self._internal_name(source_name)
         identifier = self._unique_name(preferred_name, used_names)
         workspace = self.output_root / "students" / identifier
+        if workspace.exists():
+            if self.existing_policy == "new":
+                return None
+            if self.existing_policy == "override":
+                self._archive_existing_workspace(run, workspace, identifier)
+                shutil.rmtree(workspace)
         workspace.mkdir(parents=True, exist_ok=False)
         if self.structured_submissions:
             if not any(member.lower().endswith(".zip") for member in members):
@@ -652,6 +790,26 @@ class SubmissionImporter:
             json.dump(metadata, file, indent=2)
         return Submission(identifier, source_name, str(self.archive_path), workspace,
                           tuple(copied), tuple(warnings), recovered)
+
+    @staticmethod
+    def _archive_existing_workspace(
+        run: RunRecord,
+        workspace: Path,
+        identifier: str,
+    ) -> None:
+        """Preserve files before an existing submission is overridden.
+
+        :param run: Active import run receiving archived files.
+        :param workspace: Existing normalized submission workspace.
+        :param identifier: Stable submission identifier used in archive paths.
+        :raises OSError: If an existing file cannot be archived.
+        """
+        for path in sorted(item for item in workspace.rglob("*") if item.is_file()):
+            relative = path.relative_to(workspace).as_posix()
+            run.archive(
+                path,
+                f"overridden/students/{identifier}/{relative}",
+            )
 
     def _import_canvas_root_group(
         self,
@@ -1120,6 +1278,7 @@ def import_submissions(
     output_root: str | Path,
     required_filename: str | None = None,
     optional_filenames: Iterable[str] = ("README.md",),
+    existing_policy: ExistingImportPolicy = "cancel",
 ) -> ImportResult:
     """Import student-canvas-submissions using a one-call convenience interface.
 
@@ -1127,6 +1286,8 @@ def import_submissions(
     :param output_root: Directory receiving the imported workspaces.
     :param required_filename: Student file expected by the milestone.
     :param optional_filenames: Files allowed alongside the required file.
+    :param existing_policy: Action for existing submissions: cancel, override,
+        or add only new submissions.
     :return: Imported submissions and warnings.
     """
     return SubmissionImporter(
@@ -1134,4 +1295,5 @@ def import_submissions(
         output_root,
         required_filename,
         optional_filenames,
+        existing_policy=existing_policy,
     ).import_submissions()

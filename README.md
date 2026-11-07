@@ -153,6 +153,24 @@ omitted in an interactive terminal, the importer first asks whether all
 submissions should be imported and displays a checklist only when the answer is
 no. Non-interactive runs continue to import all submissions by default.
 
+If an import would reuse an existing submission workspace or raw archive, the
+interactive workflow lists the affected files and offers three choices: cancel
+without changes, override the listed files, or add only new submissions. The
+override choice archives replaced student files in that import's run history;
+the add-new choice skips existing submissions and preserves a conflicting raw
+archive under a new filename. Scripted runs can select a policy explicitly:
+
+```bash
+python3 main.py import student-submissions multiple-canvas-submissions \
+  --workspace grading-workspaces/milestone2 \
+  --student-canvas-submissions student-canvas-submissions.zip \
+  --required-file milestone2.cpp \
+  --existing new
+```
+
+Without `--existing`, a non-interactive conflicting import stops before any
+files are changed.
+
 The importer is also available from Python as
 `core.submission_importer.SubmissionImporter`. It preserves the input ZIP under
 `raw/`, creates normalized student directories under `students/`, and writes

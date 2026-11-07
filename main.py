@@ -22,7 +22,11 @@ from collections.abc import Callable
 from typing import Sequence
 
 from core.workspace import Workspace, create_workspace as initialize_workspace
-from core.submission_importer import ImportResult, SubmissionImporter
+from core.submission_importer import (
+    ExistingImportConflict,
+    ImportResult,
+    SubmissionImporter,
+)
 from core.teacher_importer import TeacherImportResult, TeacherImporter
 from core.workspace_reporter import WorkspaceReportResult, WorkspaceReporter
 from core.run_history import record_run
@@ -343,6 +347,15 @@ def _import_submissions_parser(
         dest="submissions",
         help="Submission name or identifier to import; may be repeated",
     )
+    parser.add_argument(
+        "--existing",
+        choices=("cancel", "override", "new"),
+        dest="existing_policy",
+        help=(
+            "Action when imported submissions already exist: cancel, "
+            "override, or add only new submissions"
+        ),
+    )
     return parser
 
 
@@ -362,6 +375,11 @@ def _print_import_result(result: ImportResult) -> None:
         )
     if result.summary:
         print(f"{_colorize('Import summary:', 'cyan')} {result.summary}")
+    if result.skipped_submissions:
+        print(
+            f"{_colorize('Existing submissions skipped:', 'yellow')} "
+            f"{', '.join(result.skipped_submissions)}"
+        )
     names = load_submission_names(result.summary.parent) if result.summary else {}
     for submission in result.submissions:
         print(
@@ -382,6 +400,7 @@ def _print_import_command(
     optional_files: list[str],
     submissions: list[str] | None = None,
     command_path: Sequence[str] = ("import-student-canvas-submissions",),
+    existing_policy: str | None = None,
 ) -> None:
     """Print a shell command equivalent to the completed import prompts.
 
@@ -391,6 +410,7 @@ def _print_import_command(
     :param optional_files: Optional filenames accepted during import.
     :param submissions: Optional source names or identifiers selected for import.
     :param command_path: CLI tokens identifying the import workflow.
+    :param existing_policy: Explicit action selected for existing submissions.
     """
     command = [
         _python_executable(),
@@ -407,6 +427,7 @@ def _print_import_command(
         command.extend(("--optional-file", optional_file))
     for submission in submissions or []:
         command.extend(("--submission", submission))
+    _append_option(command, "--existing", existing_policy)
     _print_equivalent_command(command)
 
 
@@ -1472,6 +1493,88 @@ def _select_import_submissions(
     return list(dict.fromkeys(submissions[index] for index in selected_indices))
 
 
+def _print_existing_import_conflicts(
+    workspace: Path,
+    conflicts: Sequence[ExistingImportConflict],
+    raw_archive: Path | None,
+) -> None:
+    """Explain files affected by an existing-import decision.
+
+    :param workspace: Workspace containing the existing import data.
+    :param conflicts: Existing student workspaces discovered in the import.
+    :param raw_archive: Existing raw archive path, if it would be replaced.
+    """
+    print(_colorize("Existing import data was found.", "yellow"))
+    print(
+        "Cancel changes nothing. Override replaces the listed student files "
+        "and raw archive. Add only new submissions skips existing students "
+        "and preserves the raw archive under a new filename."
+    )
+    if raw_archive is not None:
+        print(
+            f"  {_colorize('Raw archive:', 'cyan')} "
+            f"{_display_workspace_path(workspace, raw_archive)}"
+        )
+    for conflict in conflicts:
+        print(
+            f"  {_colorize(f'Submission {conflict.identifier}:', 'cyan')} "
+            f"{_display_workspace_path(workspace, conflict.workspace)}"
+        )
+        if conflict.files:
+            for path in conflict.files:
+                print(f"    {_display_workspace_path(workspace, path)}")
+        else:
+            print("    (empty directory)")
+
+
+def _select_existing_import_policy(
+    workspace: Path,
+    conflicts: Sequence[ExistingImportConflict],
+    raw_archive: Path | None,
+) -> str:
+    """Choose how an interactive import handles existing files.
+
+    :param workspace: Workspace containing the existing import data.
+    :param conflicts: Existing student workspaces discovered in the import.
+    :param raw_archive: Existing raw archive path, if it would be replaced.
+    :return: ``cancel``, ``override``, or ``new``.
+    :raises ValueError: If the selection is cancelled or invalid.
+    """
+    _print_existing_import_conflicts(workspace, conflicts, raw_archive)
+    choices = (
+        ("Cancel import (no files changed)", "cancel"),
+        ("Override existing submissions and files", "override"),
+        ("Add only new submissions", "new"),
+    )
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            import questionary
+        except ImportError:
+            questionary = None
+        if questionary is not None:
+            selected = questionary.select(
+                "How should existing import data be handled?",
+                choices=[
+                    questionary.Choice(label, value=value)
+                    for label, value in choices
+                ],
+            ).ask()
+            if selected is None:
+                raise ValueError("Existing import policy selection was cancelled.")
+            return str(selected)
+    print("Select an existing-import action:")
+    for index, (label, _value) in enumerate(choices, start=1):
+        print(f"  {index}. {label}")
+    selection = input("Existing-import action number: ").strip()
+    try:
+        selected_index = int(selection) - 1
+    except ValueError as error:
+        raise ValueError("Existing-import action must be a number.") from error
+    if selected_index < 0 or selected_index >= len(choices):
+        raise ValueError("Existing-import action is out of range.")
+    return choices[selected_index][1]
+
+
 def import_submissions(
     arguments: Sequence[str],
     command_path: Sequence[str] = ("import-student-canvas-submissions",),
@@ -1592,6 +1695,7 @@ def import_submissions(
             )
     if not workspace_value or not submissions_value:
         raise ValueError("Workspace and student-canvas-submissions are required.")
+    existing_policy = args.existing_policy
     importer = SubmissionImporter(
         submissions_value,
         workspace_root,
@@ -1600,7 +1704,37 @@ def import_submissions(
         required_filenames=required_files,
         structured_submissions=structured_submissions,
         selected_submissions=selected_submissions,
+        existing_policy=existing_policy or "cancel",
     )
+    conflicts = importer.existing_conflicts()
+    raw_archive = importer.raw_archive_path()
+    raw_conflict = (
+        raw_archive.exists()
+        and raw_archive.resolve() != Path(submissions_value).expanduser().resolve()
+    )
+    if conflicts or raw_conflict:
+        conflict_archive = raw_archive if raw_conflict else None
+        if existing_policy is None:
+            if interactive:
+                existing_policy = _select_existing_import_policy(
+                    workspace_root, conflicts, conflict_archive
+                )
+            else:
+                _print_existing_import_conflicts(
+                    workspace_root, conflicts, conflict_archive
+                )
+                raise ValueError(
+                    "Existing import data requires --existing cancel, "
+                    "--existing override, or --existing new."
+                )
+        else:
+            _print_existing_import_conflicts(
+                workspace_root, conflicts, conflict_archive
+            )
+        if existing_policy == "cancel":
+            print("Import cancelled; no files were changed.")
+            return 1
+        importer.existing_policy = existing_policy
     result = importer.import_submissions(operation_name=operation_name)
     _print_import_result(result)
     if interactive:
@@ -1611,6 +1745,7 @@ def import_submissions(
             optional_files,
             selected_submissions,
             command_path,
+            existing_policy if conflicts or raw_conflict else None,
         )
     return 0
 

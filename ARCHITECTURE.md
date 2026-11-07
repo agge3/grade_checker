@@ -93,6 +93,12 @@ also updates the workspace-level cumulative `import-summary.md` and
 `import-state.json` with the latest per-submission import statuses and
 manual-review warnings. `warning` status values in the summary table link to the
 corresponding detailed warning sections; warning counts remain plain text.
+Before writing, the importer preflights existing student workspaces and raw
+archives. Interactive runs show the exact affected files and offer cancel,
+override, or add-new behavior. Override archives replaced student files in the
+student files and raw archives in the run record; add-new skips existing
+submissions and chooses a new raw-archive filename when necessary.
+Non-interactive runs require an explicit policy.
 Submission names link to their
 corresponding student directories with paths relative to the summary, and
 run-history entries

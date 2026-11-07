@@ -12,6 +12,7 @@ from io import StringIO
 
 import main
 from core.report_index import ReportIndexResult
+from core.submission_importer import ExistingImportConflict
 from core.teacher_importer import TeacherImporter
 
 
@@ -291,6 +292,38 @@ class ConsolidatedImportCommandTests(unittest.TestCase):
         ])
         self.assertEqual(parsed.object_type, "student-submissions")
         self.assertEqual(parsed.submission_type, "single-canvas-submission")
+
+    def test_import_parser_accepts_existing_submission_policy(self) -> None:
+        """Expose the non-interactive collision policy option."""
+        parsed = main._import_submissions_parser().parse_args([
+            "--existing", "new",
+        ])
+        self.assertEqual(parsed.existing_policy, "new")
+
+    @patch("main.sys.stdin.isatty", return_value=False)
+    @patch("main.sys.stdout.isatty", return_value=False)
+    @patch("builtins.input", return_value="3")
+    def test_existing_import_menu_explains_affected_files(
+        self, _input_mock, _stdout_isatty, _stdin_isatty
+    ) -> None:
+        """Show implications and files before selecting add-new behavior."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            student = workspace / "students/alice_101"
+            existing_file = student / "src-files/submission.cpp"
+            existing_file.parent.mkdir(parents=True)
+            existing_file.write_text("old", encoding="utf-8")
+            conflict = ExistingImportConflict(
+                "alice_101", student, (existing_file,)
+            )
+            output = StringIO()
+            with redirect_stdout(output):
+                policy = main._select_existing_import_policy(
+                    workspace, [conflict], workspace / "raw/submissions.zip"
+                )
+        self.assertEqual(policy, "new")
+        self.assertIn("Override replaces", output.getvalue())
+        self.assertIn("students/alice_101/src-files/submission.cpp", output.getvalue())
 
     def test_import_equivalent_command_uses_canonical_nested_path(self) -> None:
         """Reconstruct the new bulk-import command with shell-safe values."""

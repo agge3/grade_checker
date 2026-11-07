@@ -22,6 +22,9 @@ maintainer must not move these entries into a numbered release or change
 
 - Import-summary `warning` status values now link directly to the detailed
   manual-review warning sections for the affected submissions.
+- Student submission imports now preflight existing workspaces and raw archives,
+  explain affected files, and support cancel, override-with-history, or
+  add-new-only handling.
 - Consolidated import entry points under `import instructor-files` and
   `import student-submissions multiple-canvas-submissions`, with interactive
   object/source selectors and a visible placeholder for the future
