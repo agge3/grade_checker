@@ -52,10 +52,10 @@ invocations use the same command handlers without prompts. The no-argument
 entry point provides the interactive form of the legacy milestone workflow.
 Human-facing terminal messages use shared TTY-aware colors; redirected output,
 reports, and logs remain free of ANSI escape sequences.
-Workspace selectors display discovered workspace paths relative to the current
-directory while retaining the selected absolute path internally. The selector
-also identifies `<workspace-path>/` as the alias for the selected workspace
-root.
+Workspace selectors display discovered workspace paths as angle-bracketed,
+relative paths while retaining the selected absolute path internally. The
+selector also identifies `<workspace-path>/` as the alias for the selected
+workspace root.
 
 The scripted legacy workflow's required command-line argument identifies a
 milestone configuration. For example, `milestone2-hugh` is converted to
@@ -91,8 +91,10 @@ submission rules are optional milestone configuration under
 `files` setting remains reserved for instructor/template files. The importer
 also updates the workspace-level cumulative `import-summary.md` and
 `import-state.json` with the latest per-submission import statuses and
-manual-review warnings. Its submission names link to the corresponding student
-directories with paths relative to the summary, and its run-history entries
+manual-review warnings. Nonzero warning counts in the summary table link to the
+corresponding detailed warning sections. Submission names link to their
+corresponding student directories with paths relative to the summary, and
+run-history entries
 link to archived import snapshots; the reporting workflow continues to own
 `report-summary.md`. The workspace also
 contains the user-editable

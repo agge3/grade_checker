@@ -646,9 +646,10 @@ def _workspace_selection_label(path: Path) -> str:
     """Render a workspace choice relative to the current directory.
 
     :param path: Workspace path to show in a selection prompt.
-    :return: A compact, copyable path relative to the current directory.
+    :return: A compact relative path wrapped in workspace-display brackets.
     """
-    return Path(os.path.relpath(path, Path.cwd())).as_posix()
+    relative = Path(os.path.relpath(path, Path.cwd())).as_posix()
+    return f"<{relative}>"
 
 
 def _workspace_selection_prompt() -> str:

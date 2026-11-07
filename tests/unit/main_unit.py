@@ -32,7 +32,7 @@ class CommandOutputPolicyTests(unittest.TestCase):
 
         self.assertEqual(selected, str(workspace))
         prompt = output.getvalue()
-        self.assertIn("grading-workspaces/milestone2", prompt)
+        self.assertIn("<grading-workspaces/milestone2>", prompt)
         self.assertIn("<workspace-path>/", prompt)
         self.assertNotIn(str(workspace), prompt)
 
@@ -1180,6 +1180,8 @@ public:
             summary_text = result.summary.read_text(encoding="utf-8")
             self.assertIn("# Import Summary", summary_text)
             self.assertIn("| [student](students/student/) | warning", summary_text)
+            self.assertIn("[1](#import-warning-student)", summary_text)
+            self.assertIn('<a id="import-warning-student"></a>', summary_text)
             self.assertIn("Workspace: [./](./)", summary_text)
             self.assertIn("additional UML-directory file 'notes.txt' was ignored", summary_text)
 
