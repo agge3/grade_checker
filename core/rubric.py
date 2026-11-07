@@ -538,7 +538,7 @@ def render_rubric_checklist(
         "> Editable per-submission grading record. Check the rules that apply and",
         "> add student-specific details in the additional-comment fields.",
         ">",
-        f"> [Rubric guidance]({guidance_url})",
+        f"> [Source rubric]({guidance_url})",
         "> Overall notes: [notes.txt](notes.txt)",
         "",
         "Student: ____________________________________",
@@ -597,7 +597,7 @@ def render_compiled_comments(
         f"# Rubric Comments — {student_name}",
         "",
         f"Checklist: [{checklist_path}]({quote(checklist_path, safe='/#._-')})  ",
-        f"Guidance: [{guidance_path}]({quote(guidance_path, safe='/#._-')})  ",
+        f"Rubric: [{guidance_path}]({quote(guidance_path, safe='/#._-')})  ",
         f"Calculated rubric deduction (audit only): -{_format_number(evaluation.deduction)}",
     ]
     root_comments = [comment for comment in evaluation.comments if comment.depth == 0]
@@ -854,7 +854,7 @@ def _render_checklist_group(
         output.extend([
             f"## {group.title}",
             "",
-            f"- [Rubric guidance]({guidance_url}#{anchor})",
+            f"- [Source rubric]({guidance_url}#{anchor})",
             "",
         ])
         child_depth = 0
@@ -862,7 +862,7 @@ def _render_checklist_group(
         indentation = "  " * depth
         output.extend([
             f"{indentation}- **{group.title}** — `{group.aggregation.display()}`",
-            f"{indentation}  - [Rubric guidance]({guidance_url}#{anchor})",
+            f"{indentation}  - [Source rubric]({guidance_url}#{anchor})",
         ])
         if group.aggregation.name == "select" and group.aggregation.count is not None:
             output.append(
@@ -880,7 +880,7 @@ def _render_checklist_group(
         output.extend([
             f"{indentation}- [ ] **{child.identifier}** {child.title} — "
             f"deduct `{_format_number(child.deduction)}`",
-            f"{indentation}  - [Rubric guidance]({guidance_url}#{rule_anchor})",
+            f"{indentation}  - [Source rubric]({guidance_url}#{rule_anchor})",
             f"{indentation}  - Additional comment: ________________________________________",
             "",
         ])

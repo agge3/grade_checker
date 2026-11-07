@@ -90,7 +90,7 @@ class RubricTests(unittest.TestCase):
         self.assertIn("When `applied`:", guidance)
         self.assertIn("# Rubric Checklist — Ada Lovelace", checklist)
         self.assertIn("<!-- RUBRIC-SHA256: " + "a" * 64 + " -->", checklist)
-        self.assertIn("[Rubric guidance](../../references/rubric-comments.md#of-01)", checklist)
+        self.assertIn("[Source rubric](../../references/rubric-comments.md#of-01)", checklist)
         self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist)
         self.assertIn("[ ] **OF-01** Missing component", checklist)
         self.assertIn("Additional comment: ________________________________________", checklist)

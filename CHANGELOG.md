@@ -20,6 +20,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Rubric checklist and comment generation no longer creates the derived
+  `references/rubric-comments.md` guidance file; outputs link to the source
+  rubric instead.
 - Import-summary `warning` status values now link directly to the detailed
   manual-review warning sections for the affected submissions.
 - Student submission imports now preflight existing workspaces and raw archives,

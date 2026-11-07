@@ -305,10 +305,8 @@ Structured manual deduction rubrics are independent workspace documents. The
 `core.rubric` module parses their two-space indentation grammar into groups and
 leaf rules. Group aggregation expressions such as `sum(cap=20)` and
 `select(1, highest_deduction)` define how deductions combine. The CLI renders
-the source into `references/rubric-comments.md` and one editable
-`students/<submission>/rubric-checklist.md` and `notes.txt` per submission. The
-checklist stores rule selections and additional student-specific comments,
-while `notes.txt` stores overall TA notes. Both link to the generated guidance
+the source into one editable `students/<submission>/rubric-checklist.md` and
+`notes.txt` per submission. Checklists link directly to the source rubric
 instead of copying its master comment text. `generate-comments` evaluates all
 completed checklists and notes files and writes the aggregate `comments.md`,
 grouping comments by each root section and reporting effective versus pre-cap

@@ -48,7 +48,6 @@ from core.rubric import (
     parse_completed_checklist,
     render_compiled_comments,
     render_rubric_checklist,
-    render_rubric_guidance,
 )
 
 
@@ -1198,7 +1197,7 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
     """Generate editable Markdown grading records for selected submissions.
 
     :param arguments: Arguments following ``generate-rubric-checklists``.
-    :return: Zero after guidance and checklists are generated.
+    :return: Zero after checklists are generated.
     :raises FileNotFoundError: If the workspace or rubric is unavailable.
     :raises ValueError: If the rubric or submission selection is invalid.
     """
@@ -1214,8 +1213,6 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
     rubric_path = _resolve_rubric_path(workspace, rubric_value)
     rubric_text = rubric_path.read_text(encoding="utf-8")
     rubric_digest = _rubric_digest(rubric_text)
-    guidance_path = workspace / "references" / "rubric-comments.md"
-    source_link = os.path.relpath(rubric_path, guidance_path.parent).replace(os.sep, "/")
     selected = _resolve_selected_submissions(workspace, args.submission, interactive)
     names = load_submission_names(workspace)
     created: list[Path] = []
@@ -1233,11 +1230,6 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
                 for identifier in selected
             ],
         ])
-        _write_generated_file(
-            guidance_path,
-            render_rubric_guidance(rubric_text, source_link),
-        )
-        run.archive(guidance_path, "references/rubric-comments.md")
         for identifier in selected:
             student_root = workspace / "students" / identifier
             checklist_path = student_root / "rubric-checklist.md"
@@ -1252,12 +1244,17 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
             if checklist_path.exists() and not args.overwrite:
                 skipped.append(checklist_path)
                 continue
-            guidance_link = os.path.relpath(
-                guidance_path, student_root
-            ).replace(os.sep, "/")
+            rubric_target = rubric_path
+            try:
+                rubric_target = rubric_path.relative_to(workspace.resolve())
+                student_target = student_root.resolve().relative_to(workspace.resolve())
+                rubric_link = os.path.relpath(rubric_target, student_target)
+            except ValueError:
+                rubric_link = os.path.relpath(rubric_path, student_root)
+            rubric_link = rubric_link.replace(os.sep, "/")
             checklist = render_rubric_checklist(
                 rubric_text,
-                guidance_link,
+                rubric_link,
                 display_submission_name(identifier, names),
                 rubric_digest,
             )
@@ -1269,7 +1266,7 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
             )
         run.manifest["submissions"] = selected
         run.save()
-    print(f"{_colorize('Rubric guidance:', 'green')} {_display_workspace_path(workspace, guidance_path)}")
+    print(f"{_colorize('Source rubric:', 'green')} {_display_workspace_path(workspace, rubric_path)}")
     print(f"{_colorize('Checklists created:', 'green')} {len(created)}")
     if notes_created:
         print(f"{_colorize('Notes files created:', 'green')} {len(notes_created)}")
@@ -1349,12 +1346,6 @@ def generate_comments(arguments: Sequence[str]) -> int:
     rubric_path = _resolve_rubric_path(workspace, rubric_value)
     rubric_text = rubric_path.read_text(encoding="utf-8")
     expected_digest = _rubric_digest(rubric_text)
-    guidance_path = workspace / "references" / "rubric-comments.md"
-    source_link = os.path.relpath(rubric_path, guidance_path.parent).replace(os.sep, "/")
-    _write_generated_file(
-        guidance_path,
-        render_rubric_guidance(rubric_text, source_link),
-    )
     selected = _resolve_selected_submissions(workspace, args.submission, interactive)
     output_path = (
         Path(args.output).expanduser()
@@ -1374,7 +1365,7 @@ def generate_comments(arguments: Sequence[str]) -> int:
         "allow_stale_rubric": args.allow_stale_rubric,
         "selected_submissions": selected,
     }) as run:
-        input_paths = [rubric_path, guidance_path]
+        input_paths = [rubric_path]
         for identifier in selected:
             checklist_path = workspace / "students" / identifier / "rubric-checklist.md"
             if not checklist_path.is_file():
@@ -1410,22 +1401,19 @@ def generate_comments(arguments: Sequence[str]) -> int:
                 if notes_path.is_file()
                 else None
             )
-            guidance_link = os.path.relpath(
-                guidance_path, output_path.parent
-            ).replace(os.sep, "/")
+            rubric_link = os.path.relpath(rubric_path, output_path.parent).replace(os.sep, "/")
             compiled_sections.append(_student_comment_section(render_compiled_comments(
                 rubric_text,
                 checklist,
                 display_submission_name(identifier, names),
                 checklist_link,
-                guidance_link,
+                rubric_link,
                 notes_text,
             )))
         rubric_link = os.path.relpath(rubric_path, output_path.parent).replace(os.sep, "/")
         lines = [
             "# Compiled Rubric Comments", "",
             f"Rubric: [{rubric_link}]({rubric_link})  ",
-            f"Guidance: [{os.path.relpath(guidance_path, output_path.parent).replace(os.sep, '/')}]({os.path.relpath(guidance_path, output_path.parent).replace(os.sep, '/')})",
             "",
         ]
         for section in compiled_sections:
