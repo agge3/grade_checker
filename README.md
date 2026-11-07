@@ -360,9 +360,8 @@ python3 main.py generate-rubric-checklists \
 
 The command writes a checklist to `students/<submission>/rubric-checklist.md`
 and a plain-text notes file at
-`students/<submission>/notes.txt`. Graders check the applicable rules, add
-submission-specific comments to the checklist, write overall notes in
-`notes.txt`, and finish the `Grading status` marker. Existing checklists and
+`students/<submission>/notes.txt`. Graders check the applicable rules, write
+overall notes in `notes.txt`, and finish the `Grading status` marker. Existing checklists and
 notes files are preserved; `--overwrite` replaces only the checklist.
 
 After all graders finish, compile the comments for every student:
@@ -571,8 +570,8 @@ workspaces are selected with an arrow-key multi-select; a custom path can also
 be entered.
 
 Each submission report directory includes an editable `rubric-checklist.md` for
-the grader's manual rule checks and rule-specific additional comments, plus a
-plain-text `notes.txt` file for overall TA notes. The checklist links to the
+the grader's manual rule checks, plus a plain-text `notes.txt` file for overall
+TA notes. The checklist links to the
 authoritative rubric, which contains the reusable comment templates.
 The generated `report.txt` contains automated findings and
 evidence, including file-header, configured-method, and method-documentation

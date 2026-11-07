@@ -90,10 +90,12 @@ class RubricTests(unittest.TestCase):
         self.assertIn("When `applied`:", guidance)
         self.assertIn("# Rubric Checklist — Ada Lovelace", checklist)
         self.assertIn("<!-- RUBRIC-SHA256: " + "a" * 64 + " -->", checklist)
-        self.assertIn("[Source rubric](../../references/rubric-comments.md#of-01)", checklist)
+        self.assertIn("[**OF-01**](../../references/rubric-comments.md#of-01)", checklist)
         self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist)
-        self.assertIn("[ ] **OF-01** Missing component", checklist)
-        self.assertIn("Additional comment: ________________________________________", checklist)
+        self.assertIn("[ ] [**OF-01**]", checklist)
+        self.assertNotIn("Additional comment:", checklist)
+        self.assertNotIn("Student:", checklist)
+        self.assertNotIn("Submission:", checklist)
         self.assertNotIn("## Overall TA Notes", checklist)
 
     def test_parse_completed_checklist_and_compile_comments(self) -> None:
@@ -106,13 +108,13 @@ class RubricTests(unittest.TestCase):
         )
         checklist = (
             checklist.replace("Grading status: [ ]", "Grading status: [x]")
-            .replace("[ ] **TC-01**", "[x] **TC-01**")
-            .replace("[ ] **OF-01**", "[x] **OF-01**")
-            .replace(
-                "Additional comment: ________________________________________",
-                "Additional comment: observed wrong value",
-                1,
-            )
+            .replace("[ ] [**TC-01**]", "[x] [**TC-01**]")
+            .replace("[ ] [**OF-01**]", "[x] [**OF-01**]")
+        )
+        checklist = checklist.replace(
+            "Test case 1 fails — deduct `10`\n",
+            "Test case 1 fails — deduct `10`\n"
+            "  - Additional comment: observed wrong value\n",
         )
         parsed = parse_completed_checklist(checklist)
         self.assertTrue(parsed.complete)
@@ -153,16 +155,17 @@ group: Root | sum
       comment_if: applied
         > Explain the missing documentation.
 """
-        checklist = parse_completed_checklist(
+        checklist_text = (
             render_rubric_checklist(rubric_text, "guidance.md")
-            .replace("[ ] **R-01**", "[x] **R-01**")
-            .replace("[ ] **R-02**", "[x] **R-02**")
-            .replace(
-                "Additional comment: ________________________________________",
-                "Additional comment: Specific grader detail",
-                1,
-            )
+            .replace("[ ] [**R-01**]", "[x] [**R-01**]")
+            .replace("[ ] [**R-02**]", "[x] [**R-02**]")
         )
+        checklist_text = checklist_text.replace(
+            "Missing output — deduct `2`\n",
+            "Missing output — deduct `2`\n"
+            "  - Additional comment: Specific grader detail\n",
+        )
+        checklist = parse_completed_checklist(checklist_text)
 
         compiled = render_compiled_comments(
             rubric_text,
@@ -188,7 +191,7 @@ group: Root | sum
 
         below_cap_checklist = parse_completed_checklist(
             render_rubric_checklist(rubric_text, "guidance.md").replace(
-                "[ ] **R-01**", "[x] **R-01**"
+                "[ ] [**R-01**]", "[x] [**R-01**]"
             )
         )
         below_cap_compiled = render_compiled_comments(

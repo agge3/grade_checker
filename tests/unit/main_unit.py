@@ -546,7 +546,7 @@ class RubricCommandTests(unittest.TestCase):
             checklist = student_root / "rubric-checklist.md"
             self.assertTrue(checklist.is_file())
             checklist_text = checklist.read_text(encoding="utf-8")
-            self.assertIn("../../references/rubric.txt#r-01", checklist_text)
+            self.assertIn("[**R-01**](../../references/rubric.txt#r-01)", checklist_text)
             self.assertFalse((references / "rubric-comments.md").exists())
             self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist_text)
             self.assertTrue((student_root / "notes.txt").is_file())
@@ -557,11 +557,7 @@ class RubricCommandTests(unittest.TestCase):
             checklist.write_text(
                 checklist_text
                 .replace("Grading status: [ ]", "Grading status: [x]")
-                .replace("[ ] **R-01**", "[x] **R-01**")
-                .replace(
-                    "Additional comment: ________________________________________",
-                    "Additional comment: checked manually",
-                ),
+                .replace("[ ] [**R-01**]", "[x] [**R-01**]"),
                 encoding="utf-8",
             )
             self.assertEqual(
@@ -573,7 +569,6 @@ class RubricCommandTests(unittest.TestCase):
                 0,
             )
             comments = (workspace / "comments.md").read_text(encoding="utf-8")
-            self.assertIn("checked manually", comments)
             self.assertIn("Please address the missing requirement.", comments)
 
 

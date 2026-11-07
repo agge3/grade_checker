@@ -185,7 +185,9 @@ _SELECT_PATTERN = re.compile(
     r"^select\((?P<count>[1-9][0-9]*)(?:,\s*(?P<selection>[a-z_]+))?\)$"
 )
 _RULE_CHECKBOX_PATTERN = re.compile(
-    r"^\s*-\s+\[(?P<state>[ xX])\]\s+\*\*(?P<identifier>[^*]+)\*\*"
+    r"^\s*-\s+\[(?P<state>[ xX])\]\s+"
+    r"(?:\*\*(?P<plain_identifier>[^*]+)\*\*|"
+    r"\[\*\*(?P<linked_identifier>[^*]+)\*\*\]\([^)]+\))"
 )
 _COMPLETION_PATTERN = re.compile(
     r"^\s*Grading status:\s*\[(?P<state>[ xX])\]"
@@ -433,7 +435,11 @@ def parse_completed_checklist(text: str) -> CompletedRubricChecklist:
 
         rule_match = _RULE_CHECKBOX_PATTERN.match(raw_line)
         if rule_match:
-            identifier = rule_match.group("identifier").strip()
+            identifier = (
+                rule_match.group("plain_identifier")
+                or rule_match.group("linked_identifier")
+                or ""
+            ).strip()
             if identifier in listed_rule_ids:
                 raise ValueError(f"Rubric rule '{identifier}' is listed more than once.")
             listed_rule_ids.add(identifier)
@@ -513,13 +519,13 @@ def render_rubric_checklist(
     student_name: str = "",
     rubric_digest: str | None = None,
 ) -> str:
-    """Render an editable per-submission Markdown grading checklist.
+    """Render a checkbox-only per-submission Markdown grading checklist.
 
     :param text: Rubric text in the documented indented grammar.
     :param guidance_path: Relative path from the checklist to rubric guidance.
     :param student_name: Optional display name shown in the checklist heading.
     :param rubric_digest: Optional SHA-256 digest used to detect stale records.
-    :return: Markdown checklist containing links, checkboxes, and note fields.
+    :return: Markdown checklist containing source links and rule checkboxes.
     :raises ValueError: If text is not a valid rubric.
     """
     rubric = parse_rubric(text)
@@ -535,14 +541,11 @@ def render_rubric_checklist(
     lines.extend([
         title,
         "",
-        "> Editable per-submission grading record. Check the rules that apply and",
-        "> add student-specific details in the additional-comment fields.",
+        "> Per-submission grading record. Check the rules that apply.",
         ">",
         f"> [Source rubric]({guidance_url})",
         "> Overall notes: [notes.txt](notes.txt)",
         "",
-        "Student: ____________________________________",
-        "Submission: _________________________________",
         "Grading status: [ ] complete",
         "",
     ])
@@ -878,10 +881,8 @@ def _render_checklist_group(
         indentation = "  " * child_depth
         rule_anchor = _markdown_anchor(child.identifier)
         output.extend([
-            f"{indentation}- [ ] **{child.identifier}** {child.title} — "
-            f"deduct `{_format_number(child.deduction)}`",
-            f"{indentation}  - [Source rubric]({guidance_url}#{rule_anchor})",
-            f"{indentation}  - Additional comment: ________________________________________",
+            f"{indentation}- [ ] [**{child.identifier}**]({guidance_url}#{rule_anchor}) "
+            f"{child.title} — deduct `{_format_number(child.deduction)}`",
             "",
         ])
 
