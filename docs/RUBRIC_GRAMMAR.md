@@ -15,7 +15,8 @@ templates; changing the grading rules still requires changing the source rubric.
   are accepted when their combined width is an even number of spaces.
 - The document must contain one root group.
 - A group contains child groups, child rules, and optional comments.
-- A rule is a leaf deduction and may contain optional comments.
+- A rule is a leaf deduction and must contain at least one student-facing
+  comment template.
 - Deduction values are non-negative magnitudes. deduction=2 means subtract
   2 points.
 - A group aggregation controls how its child deductions combine.
@@ -57,8 +58,10 @@ titles distinguish the issues.
 
 ## Conditional comments
 
-Comments are children of the group or rule to which they belong. Student-facing
-comment templates use `>` as their canonical marker:
+Comments are children of the group or rule to which they belong. Groups may
+contain comments, and every rule must contain at least one student-facing
+comment template. Student-facing comment templates use `>` as their canonical
+marker:
 
 ~~~text
 comment_if: CONDITION
@@ -94,7 +97,8 @@ marker is not part of the rubric grammar and belongs to the generated Markdown
 student checklist. A comment may contain placeholders such as {expected},
 {actual}, or {component} for the grader to fill in.
 A `comment_if` block must contain at least one `>` line; a block containing
-only internal notes has no student-facing template and is invalid.
+only internal notes has no student-facing template and is invalid. A rule with
+no student-facing `comment_if` block is also invalid.
 
 ## Canonical example
 
@@ -179,6 +183,20 @@ match the current rubric. Use `--allow-incomplete` or `--allow-stale-rubric`
 only when intentionally reviewing an exception. The aggregate output is
 `comments.md` at the workspace root, while the per-submission checklists and
 `notes.txt` files remain the sources of manual grading decisions and comments.
+Compiled comments are grouped by the rubric root's immediate child groups.
+Group-level comments are rendered as indented blockquotes without deductions;
+rule-level and rule-specific additional comments use `> (-N)` before the
+comment text. A section heading reports both the effective capped deduction and
+the pre-cap total only when its cap reduces the deduction; otherwise it reports
+the total:
+sections with no active comments or rule-specific additional comments are
+omitted.
+
+~~~text
+## Program output (capped: -50, total: -55)
+  > The output section had one or more issues.
+    > (-3) Missing end of table message
+~~~
 
 ## VS Code editing support
 

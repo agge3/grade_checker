@@ -296,6 +296,44 @@ class RubricCommandTests(unittest.TestCase):
             )
             self.assertEqual(notes_path.read_text(encoding="utf-8"), "New note.\n")
 
+    def test_overwriting_checklist_preserves_independent_notes(self) -> None:
+        """Keep manual notes unchanged when the rubric checklist is regenerated."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            references = workspace / "references"
+            student_root = workspace / "students" / "student01"
+            references.mkdir(parents=True)
+            student_root.mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            (student_root / "submission_metadata.json").write_text(
+                json.dumps({"identifier": "student01"}), encoding="utf-8"
+            )
+            rubric = references / "rubric.txt"
+            rubric.write_text(
+                "group: Root | sum\n"
+                "  rule: R-01 | Missing requirement | deduction=2\n"
+                "    comment_if: applied\n"
+                "      > Missing requirement.\n",
+                encoding="utf-8",
+            )
+            notes_path = student_root / "notes.txt"
+            notes_path.write_text("Manual notes must survive.\n", encoding="utf-8")
+
+            self.assertEqual(
+                main.main([
+                    "generate-rubric-checklists",
+                    "--workspace", str(workspace),
+                    "--rubric", str(rubric),
+                    "--overwrite",
+                ]),
+                0,
+            )
+
+            self.assertEqual(
+                notes_path.read_text(encoding="utf-8"),
+                "Manual notes must survive.\n",
+            )
+
     def test_generate_checklists_and_comments(self) -> None:
         """Create an editable checklist and compile its completed comments."""
         with tempfile.TemporaryDirectory() as directory:

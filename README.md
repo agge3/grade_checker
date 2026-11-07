@@ -346,6 +346,13 @@ python3 main.py generate-comments \
 This creates `comments.md` at the workspace root. Compilation rejects
 unfinished checklists or checklists generated from a changed rubric unless the
 corresponding `--allow-incomplete` or `--allow-stale-rubric` option is supplied.
+The compiled comments are grouped by the rubric's top-level sections. Group
+comments are indented blockquotes without deductions; rule comments and
+rule-specific additional comments use `> (-N)` before the comment text. Sections
+whose cap actually reduces the deduction use `(capped: -N, total: -M)` to show
+both the effective capped deduction and the pre-cap total; other sections use
+`(total: -N)`. Sections with no active comments or rule-specific additional
+comments are omitted.
 
 ### VS Code rubric language support
 

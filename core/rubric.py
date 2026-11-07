@@ -97,11 +97,34 @@ class EvaluatedRubricComment:
     :param owner: Rule identifier or group title owning the comment.
     :param condition: Condition that activated the comment.
     :param lines: Comment-template lines to include in the compiled output.
+    :param deduction: Leaf-rule deduction shown before the comment, or ``None``
+        for group-level comments.
+    :param depth: Rubric nesting depth used to indent the compiled comment.
     """
 
     owner: str
     condition: str
     lines: tuple[str, ...]
+    deduction: Number | None = None
+    depth: int = 0
+
+
+@dataclass(frozen=True)
+class RubricSectionEvaluation:
+    """Describe one root-child rubric section and its compiled comments.
+
+    :param title: Section title taken from a root group's immediate child.
+    :param aggregation: Section aggregation, if the section is a group.
+    :param deduction: Effective section deduction after its aggregation.
+    :param total_deduction: Section deduction before its own cap.
+    :param comments: Active comments belonging to the section's subtree.
+    """
+
+    title: str
+    aggregation: Aggregation | None
+    deduction: Number
+    total_deduction: Number
+    comments: tuple[EvaluatedRubricComment, ...]
 
 
 @dataclass(frozen=True)
@@ -112,12 +135,14 @@ class RubricEvaluation:
     :param applied_rule_ids: Leaf rules checked in the student record.
     :param selected_rule_ids: Leaf rules that contributed to the deduction.
     :param comments: Conditional comments activated by the evaluation.
+    :param sections: Evaluated root-child sections used by comment compilation.
     """
 
     deduction: Number
     applied_rule_ids: frozenset[str]
     selected_rule_ids: frozenset[str]
     comments: tuple[EvaluatedRubricComment, ...]
+    sections: tuple[RubricSectionEvaluation, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -144,8 +169,10 @@ class _NodeEvaluation:
 
     raw_deduction: Number
     effective_deduction: Number
+    total_deduction: Number
     selected_rule_ids: frozenset[str]
     comments: tuple[EvaluatedRubricComment, ...]
+    children: tuple[_NodeEvaluation, ...] = ()
 
 
 _INDENT_WIDTH = 2
@@ -271,7 +298,11 @@ def evaluate_rubric(
         unknown = ", ".join(sorted(unknown_rule_ids))
         raise ValueError(f"Applied rule ID(s) are not in the rubric: {unknown}.")
 
-    def evaluate_node(node: RubricNode, selected: bool) -> _NodeEvaluation:
+    def evaluate_node(
+        node: RubricNode,
+        selected: bool,
+        depth: int = 0,
+    ) -> _NodeEvaluation:
         if isinstance(node, RubricRule):
             applied = node.identifier in applied_rule_ids
             selected_rule = applied and selected
@@ -283,15 +314,18 @@ def evaluate_rubric(
                 applied=applied,
                 selected=selected_rule,
                 any_child_applied=selected_rule,
+                deduction=node.deduction,
+                depth=depth,
             )
             return _NodeEvaluation(
                 raw_deduction,
                 effective_deduction,
+                raw_deduction,
                 frozenset({node.identifier} if selected_rule else set()),
                 comments,
             )
 
-        raw_children = [evaluate_node(child, True) for child in node.children]
+        raw_children = [evaluate_node(child, True, depth + 1) for child in node.children]
         child_deductions = [child.raw_deduction for child in raw_children]
         selected_indices = _selected_child_indices(
             node.aggregation, child_deductions
@@ -304,10 +338,16 @@ def evaluate_rubric(
                     if node.aggregation.name == "select"
                     else True
                 ),
+                depth + 1,
             )
             for index, child in enumerate(node.children)
         ]
         raw_deduction = aggregate_deductions(node.aggregation, child_deductions)
+        total_deduction = (
+            sum(child_deductions)
+            if node.aggregation.name == "sum"
+            else raw_deduction
+        )
         selected_child_applied = any(
             child_deductions[index] > 0 for index in selected_indices
         )
@@ -317,6 +357,8 @@ def evaluate_rubric(
             applied=raw_deduction > 0,
             selected=selected and raw_deduction > 0,
             any_child_applied=selected and selected_child_applied,
+            deduction=None,
+            depth=depth,
         )
         nested_comments = tuple(
             comment for child in effective_children for comment in child.comments
@@ -329,16 +371,37 @@ def evaluate_rubric(
         return _NodeEvaluation(
             raw_deduction,
             raw_deduction if selected else 0,
+            total_deduction,
             selected_rule_ids,
             comments + nested_comments,
+            tuple(effective_children),
         )
 
     result = evaluate_node(rubric, True)
+    sections = tuple(
+        RubricSectionEvaluation(
+            child.title,
+            child.aggregation,
+            result.children[index].effective_deduction,
+            result.children[index].total_deduction,
+            result.children[index].comments,
+        )
+        if isinstance(child, RubricGroup)
+        else RubricSectionEvaluation(
+            child.title,
+            None,
+            result.children[index].effective_deduction,
+            result.children[index].total_deduction,
+            result.children[index].comments,
+        )
+        for index, child in enumerate(rubric.children)
+    )
     return RubricEvaluation(
         result.effective_deduction,
         frozenset(applied_rule_ids),
         result.selected_rule_ids,
         result.comments,
+        sections,
     )
 
 
@@ -504,61 +567,124 @@ def render_compiled_comments(
     :param guidance_path: Relative or display path to rubric guidance.
     :param overall_notes: Notes read from the student's notes file. When
         omitted, legacy notes parsed from the checklist are used.
-    :return: Markdown containing deduction evidence and compiled comments.
+    :return: Sectioned Markdown comments with deduction summaries and TA notes.
     :raises ValueError: If the checklist contains an unknown rule identifier.
     """
     rubric = parse_rubric(rubric_text)
     evaluation = evaluate_rubric(rubric, set(checklist.applied_rule_ids))
     rules = _rule_map(rubric)
+    rule_locations = _rule_locations(rubric)
+    additional_by_section: list[list[EvaluatedRubricComment]] = [
+        [] for _ in evaluation.sections
+    ]
+    for identifier, rule in rules.items():
+        comment = checklist.additional_comments.get(identifier, "").strip()
+        location = rule_locations.get(identifier)
+        if not comment or location is None:
+            continue
+        section_index, depth = location
+        additional_by_section[section_index].append(
+            EvaluatedRubricComment(
+                identifier,
+                "additional",
+                tuple(comment.splitlines()),
+                rule.deduction,
+                depth,
+            )
+        )
+
     lines = [
         f"# Rubric Comments — {student_name}",
         "",
         f"Checklist: [{checklist_path}]({quote(checklist_path, safe='/#._-')})  ",
         f"Guidance: [{guidance_path}]({quote(guidance_path, safe='/#._-')})  ",
-        f"Calculated rubric deduction (audit only): {_format_number(evaluation.deduction)}",
-        "",
-        "## Applied Rules",
-        "",
+        f"Calculated rubric deduction (audit only): -{_format_number(evaluation.deduction)}",
     ]
-    if not checklist.applied_rule_ids:
-        lines.append("No deduction rules were selected.")
-    else:
-        for identifier, rule in rules.items():
-            if identifier not in checklist.applied_rule_ids:
-                continue
-            selected = "selected" if identifier in evaluation.selected_rule_ids else "not selected by aggregation"
-            lines.append(
-                f"- **{identifier}** — {rule.title}; deduct "
-                f"`{_format_number(rule.deduction)}` ({selected})"
-            )
+    root_comments = [comment for comment in evaluation.comments if comment.depth == 0]
+    if root_comments:
+        lines.extend(["", "## Overall Rubric Comments"])
+        for comment in root_comments:
+            _append_compiled_comment(lines, comment)
 
-    lines.extend(["", "## Generated Comments", ""])
-    if not evaluation.comments:
-        lines.append("No conditional rubric comments were activated.")
-    else:
-        for comment in evaluation.comments:
-            lines.append(f"### {comment.owner} — `{comment.condition}`")
-            lines.extend(f"> {line}" for line in comment.lines)
-            lines.append("")
+    for index, section in enumerate(evaluation.sections):
+        section_comments = [
+            *section.comments,
+            *additional_by_section[index],
+        ]
+        if not section_comments:
+            continue
+        lines.extend(["", f"## {section.title}{_section_summary(section)}"])
+        for comment in section_comments:
+            _append_compiled_comment(lines, comment)
 
-    extra_comments = [
-        (identifier, comment)
-        for identifier, comment in checklist.additional_comments.items()
-        if comment.strip()
-    ]
-    lines.extend(["## Additional Comments", ""])
-    if not extra_comments:
-        lines.append("No rule-specific additional comments were entered.")
-    else:
-        for identifier, comment in extra_comments:
-            lines.append(f"### {identifier}")
-            lines.extend(comment.splitlines())
-            lines.append("")
-
-    lines.extend(["## Overall TA Notes", ""])
+    lines.extend(["", "## Overall TA Notes"])
     notes = checklist.overall_notes if overall_notes is None else overall_notes.strip()
     lines.append(notes or "No overall TA notes were entered.")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _append_compiled_comment(
+    output: list[str],
+    comment: EvaluatedRubricComment,
+) -> None:
+    """Append one indented blockquote to the compiled comments document.
+
+    :param output: Mutable Markdown lines receiving the rendered comment.
+    :param comment: Evaluated comment with its indentation and optional rule
+        deduction metadata.
+    """
+    indentation = "  " * comment.depth
+    deduction = (
+        ""
+        if comment.deduction is None
+        else f"(-{_format_number(comment.deduction)}) "
+    )
+    for index, line in enumerate(comment.lines):
+        prefix = deduction if index == 0 else ""
+        output.append(f"{indentation}> {prefix}{line}")
+
+
+def _section_summary(section: RubricSectionEvaluation) -> str:
+    """Format the deduction summary appended to a compiled section heading.
+
+    :param section: Evaluated root-child rubric section.
+    :return: Markdown heading suffix describing the section deduction.
+    """
+    if (
+        section.aggregation is not None
+        and section.aggregation.cap is not None
+        and section.total_deduction > section.deduction
+    ):
+        return (
+            f" (capped: -{_format_number(section.deduction)}, "
+            f"total: -{_format_number(section.total_deduction)})"
+        )
+    return f" (total: -{_format_number(section.total_deduction)})"
+
+
+def _rule_locations(
+    rubric: RubricGroup,
+) -> dict[str, tuple[int, int]]:
+    """Map each rule identifier to its section index and output depth.
+
+    :param rubric: Root rubric whose immediate children define output sections.
+    :return: Rule locations keyed by stable rule identifier.
+    """
+    locations: dict[str, tuple[int, int]] = {}
+    pending: list[tuple[RubricNode, int, int]] = [
+        (child, index, 1)
+        for index, child in reversed(list(enumerate(rubric.children)))
+    ]
+    while pending:
+        node, section_index, depth = pending.pop()
+        if isinstance(node, RubricRule):
+            locations[node.identifier] = (section_index, depth)
+            continue
+        pending.extend(
+            (child, section_index, depth + 1)
+            for child in reversed(node.children)
+        )
+    return locations
 
 
 def _active_comments(
@@ -568,6 +694,8 @@ def _active_comments(
     applied: bool,
     selected: bool,
     any_child_applied: bool,
+    deduction: Number | None,
+    depth: int,
 ) -> tuple[EvaluatedRubricComment, ...]:
     """Return conditional comments whose evaluation predicates are true.
 
@@ -576,6 +704,8 @@ def _active_comments(
     :param applied: Whether the owner or rule was applied.
     :param selected: Whether the owner contributed after aggregation.
     :param any_child_applied: Whether an included child contributed.
+    :param deduction: Leaf-rule deduction to show, or ``None`` for groups.
+    :param depth: Rubric nesting depth used for output indentation.
     :return: Active comments in source order.
     """
     active: list[EvaluatedRubricComment] = []
@@ -586,7 +716,15 @@ def _active_comments(
     }
     for comment in comments:
         if conditions[comment.condition]:
-            active.append(EvaluatedRubricComment(owner, comment.condition, comment.lines))
+            active.append(
+                EvaluatedRubricComment(
+                    owner,
+                    comment.condition,
+                    comment.lines,
+                    deduction,
+                    depth,
+                )
+            )
     return tuple(active)
 
 
@@ -953,6 +1091,11 @@ def _parse_node(
 
     if isinstance(node, RubricGroup) and not node.children:
         raise ValueError(f"Group '{node.title}' has no child rules.")
+    if isinstance(node, RubricRule) and not node.comments:
+        raise ValueError(
+            f"Rule '{node.identifier}' on rubric line {line_number} must include "
+            "at least one student-facing comment."
+        )
     return node, index
 
 

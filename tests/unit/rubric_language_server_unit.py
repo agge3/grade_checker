@@ -15,6 +15,8 @@ from tools.rubric_language_server import (
 VALID_RUBRIC = """\
 group: Root | sum
   rule: R-01 | Missing output | deduction=2
+    comment_if: applied
+      > Missing output.
 """
 
 

@@ -18,6 +18,33 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+### Changed
+
+- Compiled rubric comments are now grouped by top-level rubric sections, with
+  indented `> (-N)` prefixes for rule comments and `(capped: -N, total: -M)` or
+  `(total: -N)` deduction summaries in section headings. The capped form is
+  used only when the cap reduces the deduction, empty sections are omitted, and
+  comments follow their section headings directly.
+- Configured workspace methods now count only when the student source contains
+  an implementation body; declarations, pure virtual methods, defaulted
+  methods, and deleted methods no longer satisfy method-existence checks.
+
+### Fixed
+
+### Deprecated
+
+### Removed
+
+### Breaking
+
+- Rubric validation now requires every leaf rule to include at least one
+  student-facing `comment_if` template; updated the Milestone 3 rubric and
+  generated guidance to supply title-based comments where needed.
+
+## [2.4.0] - 2026-10-20
+
+### Added
+
 - Added shared workspace run history for student imports, teacher imports,
   reports, and standalone similarity analysis, including resolved settings,
   input hashes, archived evidence, and failure/partial-progress records.

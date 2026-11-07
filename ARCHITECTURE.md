@@ -287,7 +287,9 @@ the source into `references/rubric-comments.md` and one editable
 checklist stores rule selections and additional student-specific comments,
 while `notes.txt` stores overall TA notes. Both link to the generated guidance
 instead of copying its master comment text. `generate-comments` evaluates all
-completed checklists and notes files and writes the aggregate `comments.md`.
+completed checklists and notes files and writes the aggregate `comments.md`,
+grouping comments by each root section and reporting effective versus pre-cap
+deductions in section headings.
 
 The optional local VS Code integration in `vscode-rubric/` adds a TextMate
 grammar for immediate rubric syntax coloring and launches

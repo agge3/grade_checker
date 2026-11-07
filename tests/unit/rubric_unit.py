@@ -27,7 +27,11 @@ group: Overall Program Output | sum(cap=50)
   group: Output Format | sum(cap=20)
     group: Format Conflict | select(1, highest_deduction)
       rule: OF-01 | Missing component | deduction=2
+        comment_if: selected
+          > Missing component: {component}.
       rule: OF-02 | Wrong value | deduction=1
+        comment_if: selected
+          > Wrong value for {component}: {actual}; expected {expected}.
 """
 
 
@@ -131,6 +135,73 @@ class RubricTests(unittest.TestCase):
         self.assertIn("Final review complete.", compiled)
         self.assertNotIn("OF-02 —", compiled)
 
+    def test_compiled_comments_use_sections_and_capped_summaries(self) -> None:
+        """Group compiled comments by root sections with deduction prefixes."""
+        rubric_text = """\
+group: Root | sum
+  group: Output | sum(cap=3)
+    comment_if: any_child_applied
+      > Output section summary.
+    rule: R-01 | Missing output | deduction=2
+      comment_if: applied
+        > Explain the missing output.
+    rule: R-02 | Wrong output | deduction=2
+      comment_if: applied
+        > Explain the wrong output.
+  group: Documentation | sum
+    rule: R-03 | Missing documentation | deduction=1
+      comment_if: applied
+        > Explain the missing documentation.
+"""
+        checklist = parse_completed_checklist(
+            render_rubric_checklist(rubric_text, "guidance.md")
+            .replace("[ ] **R-01**", "[x] **R-01**")
+            .replace("[ ] **R-02**", "[x] **R-02**")
+            .replace(
+                "Additional comment: ________________________________________",
+                "Additional comment: Specific grader detail",
+                1,
+            )
+        )
+
+        compiled = render_compiled_comments(
+            rubric_text,
+            checklist,
+            "Ada Lovelace",
+            "checklist.md",
+            "guidance.md",
+            "Final review complete.",
+        )
+
+        self.assertIn(
+            "## Output (capped: -3, total: -4)",
+            compiled,
+        )
+        self.assertIn("  > Output section summary.", compiled)
+        self.assertIn("    > (-2) Explain the missing output.", compiled)
+        self.assertIn("    > (-2) Explain the wrong output.", compiled)
+        self.assertIn("    > (-2) Specific grader detail", compiled)
+        self.assertNotIn("(-3) Output section summary.", compiled)
+        self.assertNotIn("## Documentation (total: -0)", compiled)
+        self.assertIn("## Output (capped: -3, total: -4)\n  >", compiled)
+        self.assertIn("## Overall TA Notes\nFinal review complete.", compiled)
+
+        below_cap_checklist = parse_completed_checklist(
+            render_rubric_checklist(rubric_text, "guidance.md").replace(
+                "[ ] **R-01**", "[x] **R-01**"
+            )
+        )
+        below_cap_compiled = render_compiled_comments(
+            rubric_text,
+            below_cap_checklist,
+            "Ada Lovelace",
+            "checklist.md",
+            "guidance.md",
+            "Final review complete.",
+        )
+        self.assertIn("## Output (total: -2)", below_cap_compiled)
+        self.assertNotIn("## Output (capped:", below_cap_compiled)
+
     def test_select_evaluation_retains_only_selected_rule_comments(self) -> None:
         """Use the highest selected deduction when mutually exclusive rules overlap."""
         rubric = parse_rubric(RUBRIC_TEXT)
@@ -150,6 +221,13 @@ group: Root | sum
 
         with self.assertRaisesRegex(ValueError, "must start with >"):
             parse_rubric(invalid)
+
+    def test_rejects_rule_without_student_facing_comment(self) -> None:
+        """Reject a leaf rule that has no student-facing comment template."""
+        rubric_text = "group: Root | sum\n  rule: R-01 | An issue | deduction=1\n"
+
+        with self.assertRaisesRegex(ValueError, "must include at least one"):
+            parse_rubric(rubric_text)
 
     def test_supports_greater_than_student_facing_comments(self) -> None:
         """Parse the canonical greater-than comment-template marker."""
@@ -204,6 +282,8 @@ group: Root | sum // A trailing source comment.
 group: Root | sum
 \tgroup: Output | sum
 \t\trule: R-01 | Missing output | deduction=2
+\t\t\tcomment_if: applied
+\t\t\t\t> Missing output.
 """
 
         rubric = parse_rubric(rubric_text)
