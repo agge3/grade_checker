@@ -20,8 +20,8 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
-- Import-summary warning counts now link directly to the detailed manual-review
-  warning sections for the affected submissions.
+- Import-summary `warning` status values now link directly to the detailed
+  manual-review warning sections for the affected submissions.
 - Consolidated import entry points under `import instructor-files` and
   `import student-submissions multiple-canvas-submissions`, with interactive
   object/source selectors and a visible placeholder for the future

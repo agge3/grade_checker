@@ -91,8 +91,9 @@ submission rules are optional milestone configuration under
 `files` setting remains reserved for instructor/template files. The importer
 also updates the workspace-level cumulative `import-summary.md` and
 `import-state.json` with the latest per-submission import statuses and
-manual-review warnings. Nonzero warning counts in the summary table link to the
-corresponding detailed warning sections. Submission names link to their
+manual-review warnings. `warning` status values in the summary table link to the
+corresponding detailed warning sections; warning counts remain plain text.
+Submission names link to their
 corresponding student directories with paths relative to the summary, and
 run-history entries
 link to archived import snapshots; the reporting workflow continues to own

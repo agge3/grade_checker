@@ -205,7 +205,8 @@ class RunHistoryTests(unittest.TestCase):
                 contents = markdown.read_text()
                 self.assertNotIn("\x1b[", contents)
                 for link in re.findall(r"\]\(([^)]+)\)", contents):
-                    self.assertTrue((markdown.parent / unquote(link)).exists(), (markdown, link))
+                    target = unquote(link.split("#", 1)[0]) or markdown.name
+                    self.assertTrue((markdown.parent / target).exists(), (markdown, link))
 
     def test_partial_import_failure_records_completed_submissions(self) -> None:
         """Preserve earlier imported students and the error when a later one collides."""

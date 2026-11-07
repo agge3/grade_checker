@@ -373,13 +373,17 @@ class SubmissionImporter:
         for row in rows:
             identifier = row["submission"]
             warnings = row.get("warnings", [])
+            status_cell = (
+                f"[{row['status']}](#{self._warning_anchor(identifier)})"
+                if warnings else row["status"]
+            )
             rendered_rows.append([
                 relative_markdown_link(
                     display_submission_name(identifier, names),
                     self.output_root / "students" / identifier,
                     summary_path,
                 ),
-                row["status"], row["required_files"], row["uml_status"],
+                status_cell, row["required_files"], row["uml_status"],
                 row["files_copied"], str(len(warnings)),
             ])
             if warnings:
@@ -449,11 +453,13 @@ class SubmissionImporter:
         if warning_sections or result.warnings:
             lines.extend(["", "## Manual Review Warnings", ""])
             for identifier, warnings in warning_sections:
+                anchor = self._warning_anchor(identifier)
                 submission_link = relative_markdown_link(
                     display_submission_name(identifier, names),
                     self.output_root / "students" / identifier,
                     summary_path,
                 )
+                lines.append(f'<a id="{anchor}"></a>')
                 lines.append(f"### {submission_link}")
                 lines.extend(f"- {warning}" for warning in warnings)
             if result.warnings:
@@ -461,6 +467,16 @@ class SubmissionImporter:
                 lines.extend(f"- {warning}" for warning in result.warnings)
         summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return summary_path
+
+    @staticmethod
+    def _warning_anchor(identifier: str) -> str:
+        """Create a stable HTML anchor for one submission's warning section.
+
+        :param identifier: Stable normalized submission identifier.
+        :return: Anchor identifier used by the summary table and warning heading.
+        """
+        normalized = re.sub(r"[^a-z0-9]+", "-", identifier.casefold()).strip("-")
+        return f"import-warning-{normalized or 'submission'}"
 
     def _safe_entries(self, archive: ZipFile) -> list[str]:
         """Return non-directory archive entries and reject unsafe paths.

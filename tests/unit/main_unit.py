@@ -1179,8 +1179,15 @@ public:
             self.assertEqual(result.summary, root / "workspace/import-summary.md")
             summary_text = result.summary.read_text(encoding="utf-8")
             self.assertIn("# Import Summary", summary_text)
-            self.assertIn("| [student](students/student/) | warning", summary_text)
-            self.assertIn("[1](#import-warning-student)", summary_text)
+            self.assertIn(
+                "| [student](students/student/) | [warning](#import-warning-student)",
+                summary_text,
+            )
+            warning_row = next(
+                line for line in summary_text.splitlines()
+                if "#import-warning-student" in line
+            )
+            self.assertRegex(warning_row, r"\|\s+1\s+\|$")
             self.assertIn('<a id="import-warning-student"></a>', summary_text)
             self.assertIn("Workspace: [./](./)", summary_text)
             self.assertIn("additional UML-directory file 'notes.txt' was ignored", summary_text)

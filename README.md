@@ -184,9 +184,10 @@ layout detection and copying, including files at a submitted ZIP's root.
 Each import updates cumulative `import-summary.md` and `import-state.json` files
 at the workspace root. The summary keeps the latest import status, required-file
 counts, UML status, copied-file counts, and manual-review warnings for every
-known submission. Nonzero values in the summary's Warnings column link directly
-to that submission's detailed warning section. Submission names and run-history
-entries use relative Markdown links.
+known submission. A `warning` value in the Import status column links directly
+to that submission's detailed warning section; the Warnings column remains a
+plain count. Submission names and run-history entries use relative Markdown
+links.
 
 The workspace may use an external identifier mapping with the columns
 `submission_identifier,human_readable_name`. Fill in the second column to give
