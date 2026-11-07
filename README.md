@@ -32,7 +32,7 @@ want to choose through prompts; after a successful interactive run, Grade
 Checker prints a shell-safe `Equivalent command` that can be copied for a
 repeatable scripted run. Fully specified commands do not prompt.
 
-This applies to workspace creation, both import workflows, reporting,
+This applies to workspace creation, the consolidated import workflow, reporting,
 similarity analysis, report indexes, file indexes, and the runtime/buildtime
 index shortcuts. Running `python3 main.py` with no arguments interactively
 opens the legacy milestone workflow and asks for the milestone and operations.
@@ -110,17 +110,25 @@ python3 main.py create-workspace \
   --milestone milestone2-hugh
 ```
 
-### Import student-canvas-submissions
+### Import files and submissions
 
-After creating a workspace, import student-canvas-submissions interactively:
+After creating a workspace, start the consolidated import workflow
+interactively:
 
 ```bash
-python3 main.py import-student-canvas-submissions
+python3 main.py import
 ```
 
-The command prompts for the initialized workspace, the
-student-canvas-submissions ZIP, the required student filename, optional files,
-and which submissions to import. `README.md` is the default optional file.
+The first arrow-key prompt selects the import object. Choose `instructor-files`
+for the teacher package or `student-submissions` for Canvas submissions. The
+student-submissions path then offers `multiple-canvas-submissions` for the bulk
+Canvas export and `single-canvas-submission`, which is reserved for a future
+implementation.
+
+The instructor package contains the grading spreadsheet, reference solution,
+expected output, student template, and other instructor reference files. The
+rubric is not part of this package; users create and provide it through the
+separate rubric workflow.
 
 After the prompts are complete, the CLI prints an equivalent shell command so
 the same import can be rerun quickly without interactive prompts.
@@ -133,7 +141,7 @@ use a numbered selection instead.
 For scripted use:
 
 ```bash
-python3 main.py import-student-canvas-submissions \
+python3 main.py import student-submissions multiple-canvas-submissions \
   --workspace grading-workspaces/milestone2 \
   --student-canvas-submissions student-canvas-submissions.zip \
   --required-file milestone2.cpp \
@@ -205,25 +213,28 @@ When reporting runs, each submission receives an isolated directory under
 student files are overlaid afterward. Submission metadata records the teacher
 files, student files, and any template files replaced by the student.
 
-### Import teacher materials
-
-Import the teacher ZIP after creating a workspace. The command interactively
-prompts for the workspace, teacher ZIP, and nested student-template ZIP. In a
-terminal, workspace and template choices use keyboard-navigable select prompts.
-The options can be supplied when scripting; `--template-zip` must be the exact
-member path of the student-template ZIP inside the teacher archive:
+For the instructor package, provide the package and the nested student
+template member:
 
 ```bash
-python3 main.py import-teacher-zip \
+python3 main.py import instructor-files \
   --workspace grading-workspaces/milestone2 \
   --teacher-zip teacher-materials.zip \
   --template-zip student-template.zip
 ```
 
-The command preserves the teacher archive under `raw/`, extracts all other
-teacher files under `references/teacher/`, extracts the selected template under
-`references/template/`, and writes `references/teacher_metadata.json`. Template
-files ending in `.grader-ignore` are excluded.
+The previous `import-student-canvas-submissions`, `import-submissions`,
+`import-teacher-zip`, and `import-teacher` commands remain compatibility
+aliases for existing scripts.
+
+### Instructor package contents
+
+The instructor import preserves the teacher archive under `raw/`, extracts all
+other teacher files under `references/teacher/`, extracts the selected template
+under `references/template/`, and writes `references/teacher_metadata.json`.
+Template files ending in `.grader-ignore` are excluded. The importer treats the
+spreadsheet, solution, expected output, and other non-template files as one
+instructor package; it does not import or generate a rubric.
 
 ### Reporting
 

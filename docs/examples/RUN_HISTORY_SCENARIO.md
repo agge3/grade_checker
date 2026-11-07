@@ -24,7 +24,7 @@ The workspace and its two fixture ZIPs under `raw/` are prepared first. These ar
 the four commands executed against them (from the repository root):
 
 ```bash
-python3 main.py import-student-canvas-submissions \
+python3 main.py import student-submissions multiple-canvas-submissions \
   --workspace grading-workspaces/run-history-example \
   --student-canvas-submissions grading-workspaces/run-history-example/raw/batch-1.zip \
   --required-file submission.cpp --optional-file README.md \
@@ -33,7 +33,7 @@ python3 main.py import-student-canvas-submissions \
 python3 main.py report \
   --workspace grading-workspaces/run-history-example --skip-code-analyzer
 
-python3 main.py import-student-canvas-submissions \
+python3 main.py import student-submissions multiple-canvas-submissions \
   --workspace grading-workspaces/run-history-example \
   --student-canvas-submissions grading-workspaces/run-history-example/raw/batch-2.zip \
   --required-file submission.cpp --optional-file README.md --submission carol_103

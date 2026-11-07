@@ -72,8 +72,16 @@ creation and are recorded as the workspace's external mapping source; the
 mapping file is not copied. Student-canvas-submissions import and normalization are separate
 operations handled later by `core.submission_importer`.
 
-The `import-student-canvas-submissions` command requires an initialized
-workspace, then uses `SubmissionImporter` to place the raw
+The consolidated `import` command first selects an object type:
+`instructor-files` imports the complete teacher package, while
+`student-submissions` selects either `multiple-canvas-submissions` or the
+currently unavailable `single-canvas-submission` source. In an interactive
+terminal, both levels use keyboard-navigable selectors; scripted invocations
+provide the same subcommands explicitly. The former long import commands
+remain compatibility aliases.
+
+The `import student-submissions multiple-canvas-submissions` command requires
+an initialized workspace, then uses `SubmissionImporter` to place the raw
 student-canvas-submissions under `raw/` and
 normalized student records under `students/`. Each student record stores
 source files under `src-files/`, UML artifacts under `uml-diagrams/`, and
@@ -106,12 +114,14 @@ template there first, then overlays the student files so matching template
 files are replaced by the student's version. Submission metadata records both
 file sources and any replacements.
 
-The `import-teacher-zip` command requires an initialized workspace and the
-exact member name of the nested student-template ZIP. `TeacherImporter` copies
+The `import instructor-files` command requires an initialized workspace and
+the exact member name of the nested student-template ZIP. `TeacherImporter` copies
 the outer archive to `raw/`, extracts non-template artifacts under
 `references/teacher/`, extracts the template under `references/template/`, and
 records provenance in `references/teacher_metadata.json`. Unsafe archive paths
-are rejected and `.grader-ignore` template files are skipped.
+are rejected and `.grader-ignore` template files are skipped. The package
+contains the grading spreadsheet, reference solution, expected output, and
+other instructor files; rubric creation remains a separate manual workflow.
 
 Reporting is exposed through the explicit `report` command. With no workspace
 argument it offers initialized workspaces through a keyboard-navigable

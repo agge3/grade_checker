@@ -105,6 +105,36 @@ class RunHistoryTests(unittest.TestCase):
             self.assertEqual(records[0]["command"], records[1]["command"])
             self.assertEqual(records[0]["submissions"], records[1]["submissions"])
 
+    def test_consolidated_bulk_import_records_canonical_operation_name(self) -> None:
+        """Record the consolidated import path in the run history."""
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            root = Path(directory)
+            workspace = root / "workspace"
+            create_workspace(workspace)
+            archive_path = root / "bulk.zip"
+            with ZipFile(archive_path, "w") as archive:
+                archive.writestr("alice_101_201_submission.cpp", "int main() {}")
+
+            status = main.main([
+                "import",
+                "student-submissions",
+                "multiple-canvas-submissions",
+                "--workspace",
+                str(workspace),
+                "--archive",
+                str(archive_path),
+                "--required-file",
+                "submission.cpp",
+            ])
+
+            self.assertEqual(status, 0)
+            record_path = next((workspace / "runs").glob("*/run.json"))
+            record = json.loads(record_path.read_text())
+            self.assertEqual(
+                record["command"],
+                "import-student-submissions-multiple-canvas-submissions",
+            )
+
     def test_disabled_analyzer_is_skipped_even_when_configured(self) -> None:
         """Keep recorded skip settings consistent with execution in configured workspaces."""
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):

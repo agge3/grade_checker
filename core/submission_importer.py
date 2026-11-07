@@ -98,16 +98,21 @@ class SubmissionImporter:
         except BadZipFile as error:
             raise ValueError(f"Student-canvas-submissions '{self.archive_path}' is not a valid ZIP file.") from error
 
-    def import_submissions(self) -> ImportResult:
+    def import_submissions(
+        self,
+        operation_name: str = "import-student-canvas-submissions",
+    ) -> ImportResult:
         """Import selected or all discoverable submissions from the ZIP.
 
+        :param operation_name: Hyphenated run-history command identifier for
+            the import entry point used by the caller.
         :return: Imported submissions plus warnings that require TA review.
         :raises FileNotFoundError: If the input ZIP does not exist.
         :raises ValueError: If the input is not a valid ZIP archive.
         """
         if not self.archive_path.is_file():
             raise FileNotFoundError(f"Student-canvas-submissions '{self.archive_path}' was not found.")
-        with record_run(self.output_root, "import-student-canvas-submissions", {
+        with record_run(self.output_root, operation_name, {
             "archive": str(self.archive_path.resolve()),
             "required_filename": self.required_filename,
             "required_files": list(self.required_filenames),

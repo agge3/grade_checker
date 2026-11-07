@@ -2,11 +2,12 @@
 
 from pathlib import Path
 import os
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import json
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 
 import main
@@ -220,6 +221,121 @@ class TeacherImportTests(unittest.TestCase):
         """Ensure the teacher import command reaches its command handler."""
         self.assertEqual(main.main(["import-teacher-zip"]), 0)
         import_teacher_zip.assert_called_once_with([])
+
+
+class ConsolidatedImportCommandTests(unittest.TestCase):
+    """Verify the consolidated import command tree and pending workflow."""
+
+    @patch("main.import_teacher_zip", return_value=0)
+    def test_main_dispatches_instructor_files_import(self, import_teacher_zip) -> None:
+        """Route instructor-files to the existing teacher importer handler."""
+        self.assertEqual(main.main(["import", "instructor-files"]), 0)
+        import_teacher_zip.assert_called_once_with(
+            [],
+            command_path=("import", "instructor-files"),
+            operation_name="import-instructor-files",
+        )
+
+    @patch("main.import_submissions", return_value=0)
+    def test_main_dispatches_multiple_canvas_submissions_import(
+        self, import_submissions
+    ) -> None:
+        """Route the bulk Canvas source to the submission importer handler."""
+        self.assertEqual(
+            main.main([
+                "import",
+                "student-submissions",
+                "multiple-canvas-submissions",
+            ]),
+            0,
+        )
+        import_submissions.assert_called_once_with(
+            [],
+            command_path=(
+                "import",
+                "student-submissions",
+                "multiple-canvas-submissions",
+            ),
+            operation_name="import-student-submissions-multiple-canvas-submissions",
+        )
+
+    def test_single_canvas_submission_is_visible_but_not_implemented(self) -> None:
+        """Expose the planned single-submission source with an actionable status."""
+        output = StringIO()
+        with redirect_stderr(output):
+            status = main.main([
+                "import",
+                "student-submissions",
+                "single-canvas-submission",
+            ])
+        self.assertEqual(status, 2)
+        self.assertIn("not implemented yet", output.getvalue())
+
+    @patch("main.sys.stdin.isatty", return_value=False)
+    @patch("main.sys.stdout.isatty", return_value=False)
+    @patch("builtins.input", return_value="2")
+    def test_import_object_menu_has_numbered_non_tty_fallback(
+        self, input_mock, _stdout_isatty, _stdin_isatty
+    ) -> None:
+        """Keep the import object selector usable without questionary."""
+        self.assertEqual(
+            main._select_import_object_interactively(), "student-submissions"
+        )
+        input_mock.assert_called_once_with("Selection number: ")
+
+    def test_import_parser_exposes_nested_submission_sources(self) -> None:
+        """Describe both planned and implemented student import sources."""
+        parsed = main._import_parser().parse_args([
+            "student-submissions",
+            "single-canvas-submission",
+        ])
+        self.assertEqual(parsed.object_type, "student-submissions")
+        self.assertEqual(parsed.submission_type, "single-canvas-submission")
+
+    def test_import_equivalent_command_uses_canonical_nested_path(self) -> None:
+        """Reconstruct the new bulk-import command with shell-safe values."""
+        output = StringIO()
+        with redirect_stdout(output):
+            main._print_import_command(
+                "workspace with spaces",
+                "bulk submissions.zip",
+                ["submission.cpp"],
+                ["README.md"],
+                ["student_123"],
+                (
+                    "import",
+                    "student-submissions",
+                    "multiple-canvas-submissions",
+                ),
+            )
+        self.assertEqual(
+            output.getvalue().strip(),
+            f"Equivalent command: {main._python_executable()} main.py import "
+            "student-submissions multiple-canvas-submissions --workspace "
+            "'workspace with spaces' --student-canvas-submissions "
+            "'bulk submissions.zip' --required-file submission.cpp "
+            "--optional-file README.md --submission student_123",
+        )
+
+    def test_import_object_menu_uses_keyboard_selector_in_a_tty(self) -> None:
+        """Use questionary's arrow selector when an interactive terminal exists."""
+        class FakeQuestionary:
+            @staticmethod
+            def Choice(label, value):
+                return (label, value)
+
+            @staticmethod
+            def select(prompt, choices):
+                self.assertEqual(prompt, "What would you like to import?")
+                self.assertEqual(choices[1][1], "student-submissions")
+                return type("Prompt", (), {"ask": lambda _self: "student-submissions"})()
+
+        with patch.dict(sys.modules, {"questionary": FakeQuestionary}), \
+                patch("main.sys.stdin.isatty", return_value=True), \
+                patch("main.sys.stdout.isatty", return_value=True):
+            self.assertEqual(
+                main._select_import_object_interactively(), "student-submissions"
+            )
 
     @patch("main.report", return_value=0)
     def test_main_dispatches_report_command(self, report) -> None:

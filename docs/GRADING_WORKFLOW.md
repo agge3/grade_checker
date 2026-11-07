@@ -320,7 +320,7 @@ workspace/
   similarity-report.txt
   runs/
     index.md
-    <timestamp>-import-student-canvas-submissions/
+    <timestamp>-import-student-submissions-multiple-canvas-submissions/
       run.json
       summary.md
       students/<identifier>/submission_metadata.json

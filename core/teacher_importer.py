@@ -43,9 +43,14 @@ class TeacherImporter:
         self.output_root = Path(output_root).expanduser()
         self.template_member = template_member
 
-    def import_teacher_archive(self) -> TeacherImportResult:
+    def import_teacher_archive(
+        self,
+        operation_name: str = "import-teacher-zip",
+    ) -> TeacherImportResult:
         """Copy and unpack teacher materials into the workspace.
 
+        :param operation_name: Hyphenated run-history command identifier for
+            the import entry point used by the caller.
         :return: Paths and names of the imported teacher artifacts.
         :raises FileNotFoundError: If the teacher archive or workspace is absent.
         :raises ValueError: If an archive is malformed, unsafe, or does not
@@ -57,7 +62,7 @@ class TeacherImporter:
             raise FileNotFoundError(
                 f"Workspace '{self.output_root}' is not initialized; run create-workspace first."
             )
-        with record_run(self.output_root, "import-teacher-zip", {
+        with record_run(self.output_root, operation_name, {
             "archive": str(self.archive_path.resolve()),
             "template_member": self.template_member,
         }) as run:
@@ -218,12 +223,17 @@ def import_teacher_archive(
     archive_path: str | Path,
     output_root: str | Path,
     template_member: str,
+    operation_name: str = "import-teacher-zip",
 ) -> TeacherImportResult:
     """Import a teacher archive with a convenience function.
 
     :param archive_path: Outer teacher ZIP to import.
     :param output_root: Initialized grading workspace receiving the artifacts.
     :param template_member: Exact member name of the nested template ZIP.
+    :param operation_name: Hyphenated run-history command identifier for the
+        import entry point used by the caller.
     :return: Description of imported teacher artifacts.
     """
-    return TeacherImporter(archive_path, output_root, template_member).import_teacher_archive()
+    return TeacherImporter(
+        archive_path, output_root, template_member
+    ).import_teacher_archive(operation_name=operation_name)

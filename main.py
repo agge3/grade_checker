@@ -302,14 +302,21 @@ def create_workspace(arguments: Sequence[str]) -> int:
     return 0
 
 
-def _import_submissions_parser() -> argparse.ArgumentParser:
+def _import_submissions_parser(
+    command_name: str = "import-student-canvas-submissions",
+    add_help: bool = True,
+) -> argparse.ArgumentParser:
     """Build the parser for importing submissions into a workspace.
 
+    :param command_name: Command path shown in parser help and error messages.
+    :param add_help: Whether the parser should add its own help option when it
+        is used as a parent parser.
     :return: Parser describing the submission-import options.
     """
     parser = argparse.ArgumentParser(
-        prog="Grade Checker import-student-canvas-submissions",
+        prog=f"Grade Checker {command_name}",
         description="Import student-canvas-submissions into a grading workspace.",
+        add_help=add_help,
     )
     parser.add_argument("--workspace", help="Initialized grading workspace directory")
     parser.add_argument(
@@ -374,6 +381,7 @@ def _print_import_command(
     required_files: list[str],
     optional_files: list[str],
     submissions: list[str] | None = None,
+    command_path: Sequence[str] = ("import-student-canvas-submissions",),
 ) -> None:
     """Print a shell command equivalent to the completed import prompts.
 
@@ -382,11 +390,12 @@ def _print_import_command(
     :param required_files: Required student filenames accepted during import.
     :param optional_files: Optional filenames accepted during import.
     :param submissions: Optional source names or identifiers selected for import.
+    :param command_path: CLI tokens identifying the import workflow.
     """
     command = [
         _python_executable(),
         "main.py",
-        "import-student-canvas-submissions",
+        *command_path,
         "--workspace",
         workspace,
         "--student-canvas-submissions",
@@ -1462,11 +1471,16 @@ def _select_import_submissions(
     return list(dict.fromkeys(submissions[index] for index in selected_indices))
 
 
-def import_submissions(arguments: Sequence[str]) -> int:
+def import_submissions(
+    arguments: Sequence[str],
+    command_path: Sequence[str] = ("import-student-canvas-submissions",),
+    operation_name: str = "import-student-canvas-submissions",
+) -> int:
     """Import student-canvas-submissions into an initialized grading workspace.
 
-        :param arguments: Arguments following
-            ``import-student-canvas-submissions``.
+    :param arguments: Arguments following the selected import command.
+    :param command_path: CLI tokens used to reconstruct an interactive command.
+    :param operation_name: Hyphenated run-history command identifier.
     :return: Zero after a successful import.
     :raises FileNotFoundError: If the workspace or student-canvas-submissions
         file does not exist.
@@ -1586,7 +1600,7 @@ def import_submissions(arguments: Sequence[str]) -> int:
         structured_submissions=structured_submissions,
         selected_submissions=selected_submissions,
     )
-    result = importer.import_submissions()
+    result = importer.import_submissions(operation_name=operation_name)
     _print_import_result(result)
     if interactive:
         _print_import_command(
@@ -1595,18 +1609,26 @@ def import_submissions(arguments: Sequence[str]) -> int:
             required_files,
             optional_files,
             selected_submissions,
+            command_path,
         )
     return 0
 
 
-def _import_teacher_parser() -> argparse.ArgumentParser:
+def _import_teacher_parser(
+    command_name: str = "import-teacher-zip",
+    add_help: bool = True,
+) -> argparse.ArgumentParser:
     """Build the parser for importing teacher materials.
 
+    :param command_name: Command path shown in parser help and error messages.
+    :param add_help: Whether the parser should add its own help option when it
+        is used as a parent parser.
     :return: Parser describing teacher-archive import options.
     """
     parser = argparse.ArgumentParser(
-        prog="Grade Checker import-teacher-zip",
+        prog=f"Grade Checker {command_name}",
         description="Import a teacher ZIP and its student template into a workspace.",
+        add_help=add_help,
     )
     parser.add_argument("--workspace", help="Initialized grading workspace directory")
     parser.add_argument("--teacher-zip", help="Teacher ZIP archive")
@@ -1643,26 +1665,36 @@ def _print_teacher_import_result(result: TeacherImportResult) -> None:
 
 
 def _print_teacher_import_command(
-    workspace: str, teacher_zip: str, template_member: str
+    workspace: str,
+    teacher_zip: str,
+    template_member: str,
+    command_path: Sequence[str] = ("import-teacher-zip",),
 ) -> None:
     """Print the CLI form of a completed teacher-materials import.
 
     :param workspace: Workspace selected for the import.
     :param teacher_zip: Teacher archive selected for the import.
     :param template_member: Nested template ZIP member selected from the archive.
+    :param command_path: CLI tokens identifying the import workflow.
     """
     _print_equivalent_command([
-        _python_executable(), "main.py", "import-teacher-zip",
+        _python_executable(), "main.py", *command_path,
         "--workspace", workspace,
         "--teacher-zip", teacher_zip,
         "--template-zip", template_member,
     ])
 
 
-def import_teacher_zip(arguments: Sequence[str]) -> int:
+def import_teacher_zip(
+    arguments: Sequence[str],
+    command_path: Sequence[str] = ("import-teacher-zip",),
+    operation_name: str = "import-teacher-zip",
+) -> int:
     """Import teacher-only artifacts into an initialized grading workspace.
 
-    :param arguments: Arguments following ``import-teacher-zip``.
+    :param arguments: Arguments following the selected import command.
+    :param command_path: CLI tokens used to reconstruct an interactive command.
+    :param operation_name: Hyphenated run-history command identifier.
     :return: Zero after a successful import.
     :raises FileNotFoundError: If the archive or workspace is absent.
     :raises ValueError: If either archive is invalid or unsafe.
@@ -1702,13 +1734,218 @@ def import_teacher_zip(arguments: Sequence[str]) -> int:
     )
     result = TeacherImporter(
         teacher_zip_value, workspace_value, template_member
-    ).import_teacher_archive()
+    ).import_teacher_archive(operation_name=operation_name)
     _print_teacher_import_result(result)
     if interactive:
         _print_teacher_import_command(
-            workspace_value, teacher_zip_value, template_member
+            workspace_value, teacher_zip_value, template_member, command_path
         )
     return 0
+
+
+def _import_parser() -> argparse.ArgumentParser:
+    """Build the consolidated parser for all supported import workflows.
+
+    :return: Parser describing import object and source subcommands.
+    """
+    parser = argparse.ArgumentParser(
+        prog="Grade Checker import",
+        description="Import instructor files or student submissions.",
+    )
+    object_parsers = parser.add_subparsers(
+        dest="object_type",
+        title="import objects",
+        metavar="OBJECT",
+    )
+    object_parsers.add_parser(
+        "instructor-files",
+        parents=[_import_teacher_parser("import instructor-files", add_help=False)],
+        help="Import the instructor package of references and template files.",
+        description=(
+            "Import the instructor package containing the grading spreadsheet, "
+            "reference solution, expected output, and student template."
+        ),
+    )
+    student_parser = object_parsers.add_parser(
+        "student-submissions",
+        help="Import Canvas student submissions.",
+        description="Import Canvas student submissions.",
+    )
+    source_parsers = student_parser.add_subparsers(
+        dest="submission_type",
+        title="student submission sources",
+        metavar="SOURCE",
+    )
+    source_parsers.add_parser(
+        "multiple-canvas-submissions",
+        parents=[
+            _import_submissions_parser(
+                "import student-submissions multiple-canvas-submissions",
+                add_help=False,
+            )
+        ],
+        help="Import a Canvas bulk export containing multiple submissions.",
+        description="Import a Canvas bulk export containing multiple submissions.",
+    )
+    source_parsers.add_parser(
+        "single-canvas-submission",
+        help="Import one Canvas submission (not implemented yet).",
+        description="Import one Canvas submission (not implemented yet).",
+    )
+    return parser
+
+
+def _select_import_option(
+    prompt: str,
+    choices: Sequence[tuple[str, str]],
+) -> str:
+    """Select one import option with keyboard or numbered navigation.
+
+    :param prompt: Question displayed above the available import choices.
+    :param choices: Display labels and stable command values in menu order.
+    :return: Stable value associated with the selected choice.
+    :raises ValueError: If the selection is cancelled, malformed, or out of
+        range.
+    """
+    if not choices:
+        raise ValueError("No import choices are available.")
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            import questionary
+        except ImportError:
+            questionary = None
+        if questionary is not None:
+            selected = questionary.select(
+                prompt,
+                choices=[
+                    questionary.Choice(label, value=value)
+                    for label, value in choices
+                ],
+            ).ask()
+            if selected is None:
+                raise ValueError("Import selection was cancelled.")
+            return str(selected)
+    print(prompt)
+    for index, (label, _value) in enumerate(choices, start=1):
+        print(f"  {index}. {label}")
+    selection = input("Selection number: ").strip()
+    try:
+        selected_index = int(selection) - 1
+    except ValueError as error:
+        raise ValueError("Import selection must be a number.") from error
+    if selected_index < 0 or selected_index >= len(choices):
+        raise ValueError("Import selection is out of range.")
+    return choices[selected_index][1]
+
+
+def _select_import_object_interactively() -> str:
+    """Choose the kind of object to import from the consolidated menu.
+
+    :return: ``instructor-files`` or ``student-submissions``.
+    :raises ValueError: If the menu selection is cancelled or invalid.
+    """
+    return _select_import_option(
+        "What would you like to import?",
+        (
+            ("Instructor files", "instructor-files"),
+            ("Student submissions", "student-submissions"),
+        ),
+    )
+
+
+def _select_submission_source_interactively() -> str:
+    """Choose the Canvas submission source from the student-import menu.
+
+    :return: ``multiple-canvas-submissions`` or ``single-canvas-submission``.
+    :raises ValueError: If the menu selection is cancelled or invalid.
+    """
+    return _select_import_option(
+        "Which kind of Canvas submission should be imported?",
+        (
+            (
+                "Multiple Canvas submissions (bulk export)",
+                "multiple-canvas-submissions",
+            ),
+            (
+                "Single Canvas submission (not implemented yet)",
+                "single-canvas-submission",
+            ),
+        ),
+    )
+
+
+def import_single_canvas_submission(arguments: Sequence[str]) -> int:
+    """Report that the single-submission import workflow is not implemented.
+
+    :param arguments: Arguments following the single-submission subcommand.
+    :return: Non-zero status indicating that implementation is pending.
+    :raises SystemExit: If an unsupported argument is supplied.
+    """
+    parser = argparse.ArgumentParser(
+        prog="Grade Checker import student-submissions single-canvas-submission",
+        description="Import one Canvas submission (not implemented yet).",
+    )
+    parser.parse_args(list(arguments))
+    print(
+        "Single Canvas submission import is not implemented yet. "
+        "Use 'import student-submissions multiple-canvas-submissions' for a "
+        "Canvas bulk export.",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def import_command(arguments: Sequence[str]) -> int:
+    """Dispatch the consolidated import command and its nested subcommands.
+
+    :param arguments: Arguments following the top-level ``import`` command.
+    :return: Status returned by the selected import workflow.
+    :raises SystemExit: If command-line arguments fail parser validation.
+    :raises ValueError: If an interactive menu is cancelled.
+    """
+    parser = _import_parser()
+    command_arguments = list(arguments)
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    if not command_arguments:
+        if not interactive:
+            parser.error(
+                "an import object is required in non-interactive mode"
+            )
+        command_arguments.append(_select_import_object_interactively())
+
+    parsed = parser.parse_args(command_arguments)
+    if parsed.object_type == "instructor-files":
+        return import_teacher_zip(
+            command_arguments[1:],
+            command_path=("import", "instructor-files"),
+            operation_name="import-instructor-files",
+        )
+
+    if parsed.object_type != "student-submissions":
+        parser.error("an import object is required")
+
+    if parsed.submission_type is None:
+        if not interactive:
+            parser.error(
+                "a student submission source is required in non-interactive mode"
+            )
+        command_arguments.append(_select_submission_source_interactively())
+        parsed = parser.parse_args(command_arguments)
+
+    if parsed.submission_type == "multiple-canvas-submissions":
+        return import_submissions(
+            command_arguments[2:],
+            command_path=(
+                "import",
+                "student-submissions",
+                "multiple-canvas-submissions",
+            ),
+            operation_name="import-student-submissions-multiple-canvas-submissions",
+        )
+    if parsed.submission_type == "single-canvas-submission":
+        return import_single_canvas_submission(command_arguments[2:])
+    parser.error("a student submission source is required")
+    return 2
 
 
 def _select_template_member(importer: TeacherImporter) -> str:
@@ -2709,7 +2946,7 @@ def _run_legacy_workflow(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the grading CLI while preserving the legacy milestone commands.
+    """Run the grading CLI, including consolidated imports and legacy commands.
 
     :param argv: Arguments to parse, or ``sys.argv[1:]`` when omitted.
     :return: Zero after the selected command completes.
@@ -2717,6 +2954,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     command_arguments = list(sys.argv[1:] if argv is None else argv)
     if command_arguments and command_arguments[0] == "create-workspace":
         return create_workspace(command_arguments[1:])
+    if command_arguments and command_arguments[0] == "import":
+        return import_command(command_arguments[1:])
     if command_arguments and command_arguments[0] in {
         "import-student-canvas-submissions", "import-submissions"
     }:
@@ -2755,4 +2994,4 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -20,6 +20,11 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Consolidated import entry points under `import instructor-files` and
+  `import student-submissions multiple-canvas-submissions`, with interactive
+  object/source selectors and a visible placeholder for the future
+  `single-canvas-submission` workflow. The previous long import commands remain
+  compatibility aliases.
 - Workspace-selection prompts now show discovered workspaces as paths relative
   to the current directory and explain the `<workspace-path>/` workspace alias.
 - Interactive equivalent commands now use the active Python interpreter,
