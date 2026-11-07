@@ -17,16 +17,47 @@ from core.teacher_importer import TeacherImporter
 class CommandOutputPolicyTests(unittest.TestCase):
     """Verify shared command reconstruction and terminal color behavior."""
 
+    def test_workspace_selection_uses_relative_paths_and_shows_alias(self) -> None:
+        """Keep workspace choices compact while documenting their display alias."""
+        with tempfile.TemporaryDirectory() as directory:
+            current = Path(directory)
+            workspace = current / "grading-workspaces" / "milestone2"
+            workspace.mkdir(parents=True)
+            output = StringIO()
+            with patch("main.Path.cwd", return_value=current), \
+                    patch("builtins.input", return_value="1"), \
+                    redirect_stdout(output):
+                selected = main._select_workspace_numbered([workspace])
+
+        self.assertEqual(selected, str(workspace))
+        prompt = output.getvalue()
+        self.assertIn("grading-workspaces/milestone2", prompt)
+        self.assertIn("<workspace-path>/", prompt)
+        self.assertNotIn(str(workspace), prompt)
+
     def test_equivalent_command_shell_quotes_values(self) -> None:
         """Ensure interactive command output remains safe to paste in a shell."""
         output = StringIO()
         with redirect_stdout(output):
             main._print_equivalent_command([
-                "python3", "main.py", "report", "--workspace", "workspace with spaces",
+                main._python_executable(), "main.py", "report", "--workspace", "workspace with spaces",
             ])
         self.assertEqual(
             output.getvalue().strip(),
-            "Equivalent command: python3 main.py report --workspace 'workspace with spaces'",
+            f"Equivalent command: {main._python_executable()} main.py report "
+            "--workspace 'workspace with spaces'",
+        )
+
+    def test_equivalent_command_uses_active_python_executable(self) -> None:
+        """Ensure virtual-environment interpreter paths are preserved in output."""
+        output = StringIO()
+        with patch("main.sys.executable", "/tmp/venv/bin/python"), \
+                redirect_stdout(output):
+            main._print_analyze_command("workspace", [], None)
+        self.assertTrue(
+            output.getvalue().startswith(
+                "Equivalent command: /tmp/venv/bin/python main.py analyze-similarity"
+            )
         )
 
     def test_colorization_respects_no_color(self) -> None:
@@ -46,7 +77,7 @@ class CommandOutputPolicyTests(unittest.TestCase):
             )
         self.assertEqual(
             output.getvalue().strip(),
-            "Equivalent command: python3 main.py analyze-similarity "
+            f"Equivalent command: {main._python_executable()} main.py analyze-similarity "
             "--workspace 'original workspace' --overlay-workspace resubmissions "
             "--overlay-workspace 'additional submissions' "
             "--code-analyzer CodeAnalyzer/CodeAnalyzer.cpp",

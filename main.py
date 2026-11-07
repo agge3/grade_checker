@@ -80,6 +80,15 @@ def _print_equivalent_command(command: Sequence[str]) -> None:
     )
 
 
+def _python_executable() -> str:
+    """Return the Python interpreter that is running the current command.
+
+    :return: The interpreter path reported by the active Python process,
+        including a virtual-environment interpreter when one is active.
+    """
+    return sys.executable
+
+
 def _append_option(
     command: list[str], option: str, value: str | None
 ) -> None:
@@ -127,7 +136,7 @@ def _print_index_command(
     :param group_by_submission: Whether multi-file links are grouped by
         submission.
     """
-    command = ["python3", "main.py", command_name, "--workspace", workspace]
+    command = [_python_executable(), "main.py", command_name, "--workspace", workspace]
     _append_repeated_options(command, "--file", filepath_values)
     _append_option(command, "--output", str(output) if output else None)
     if name_mode != "identifier":
@@ -285,7 +294,7 @@ def create_workspace(arguments: Sequence[str]) -> int:
     _print_workspace_result(workspace)
     if interactive:
         command = [
-            "python3", "main.py", "create-workspace", "--output", str(output)
+            _python_executable(), "main.py", "create-workspace", "--output", str(output)
         ]
         _append_option(command, "--milestone", milestone)
         _append_option(command, "--identifier-file", identifier_file)
@@ -375,7 +384,7 @@ def _print_import_command(
     :param submissions: Optional source names or identifiers selected for import.
     """
     command = [
-        "python3",
+        _python_executable(),
         "main.py",
         "import-student-canvas-submissions",
         "--workspace",
@@ -573,9 +582,10 @@ def _select_workspace_numbered(options: list[Path | str]) -> str:
     :return: Selected or manually entered workspace directory.
     :raises ValueError: If the entered selection is not valid.
     """
-    print("Select a workspace:")
+    _print_workspace_selection_help()
     for index, option in enumerate(options, start=1):
-        print(f"  {index}. {option}")
+        label = _workspace_selection_label(option) if isinstance(option, Path) else option
+        print(f"  {index}. {label}")
     selection = input("Workspace number: ").strip()
     try:
         selected_index = int(selection) - 1
@@ -608,14 +618,49 @@ def _select_workspace_interactively() -> str:
         return _select_workspace_numbered(options)
 
     selected = questionary.select(
-        "Select a workspace:",
-        choices=[str(option) for option in choices] + [custom_label],
+        _workspace_selection_prompt(),
+        choices=[
+            questionary.Choice(
+                _workspace_selection_label(option), value=str(option)
+            )
+            for option in choices
+        ] + [questionary.Choice(custom_label, value=custom_label)],
     ).ask()
     if selected == custom_label:
         return _custom_workspace_path()
     if selected is None:
         raise ValueError("Workspace selection was cancelled.")
     return selected
+
+
+def _workspace_selection_label(path: Path) -> str:
+    """Render a workspace choice relative to the current directory.
+
+    :param path: Workspace path to show in a selection prompt.
+    :return: A compact, copyable path relative to the current directory.
+    """
+    return Path(os.path.relpath(path, Path.cwd())).as_posix()
+
+
+def _workspace_selection_prompt() -> str:
+    """Describe the workspace selector's path display and workspace alias.
+
+    :return: Prompt text explaining relative choices and the workspace alias.
+    """
+    return (
+        "Select a workspace "
+        "(choices are relative to the current directory; "
+        "<workspace-path>/ refers to the selected workspace root):"
+    )
+
+
+def _print_workspace_selection_help() -> None:
+    """Print path-display guidance for the numbered workspace selector.
+
+    The guidance keeps the numbered fallback consistent with the interactive
+    selector and makes the workspace alias visible before a choice is made.
+    """
+    print(_workspace_selection_prompt())
 
 
 def _select_overlay_workspaces_interactively(primary_workspace: str | Path) -> list[str]:
@@ -1109,7 +1154,7 @@ def _print_rubric_checklist_command(
     :param overwrite: Whether existing checklists were replaced.
     """
     command = [
-        "python3", "main.py", "generate-rubric-checklists",
+        _python_executable(), "main.py", "generate-rubric-checklists",
         "--workspace", workspace, "--rubric", str(rubric),
     ]
     _append_repeated_options(command, "--submission", submissions or ())
@@ -1229,7 +1274,7 @@ def _print_comments_command(
     :param allow_stale_rubric: Whether stale rubric digests are permitted.
     """
     command = [
-        "python3", "main.py", "generate-comments",
+        _python_executable(), "main.py", "generate-comments",
         "--workspace", workspace, "--rubric", str(rubric),
     ]
     _append_repeated_options(command, "--submission", submissions or ())
@@ -1607,7 +1652,7 @@ def _print_teacher_import_command(
     :param template_member: Nested template ZIP member selected from the archive.
     """
     _print_equivalent_command([
-        "python3", "main.py", "import-teacher-zip",
+        _python_executable(), "main.py", "import-teacher-zip",
         "--workspace", workspace,
         "--teacher-zip", teacher_zip,
         "--template-zip", template_member,
@@ -1806,7 +1851,7 @@ def _print_analyze_command(
         repository's default discovery behavior.
     """
     command = [
-        "python3", "main.py", "analyze-similarity",
+        _python_executable(), "main.py", "analyze-similarity",
         "--workspace", workspace,
     ]
     _append_repeated_options(command, "--overlay-workspace", overlay_workspaces)
@@ -2353,7 +2398,7 @@ def _print_report_command(
         similarity-analysis precedence order.
     """
     command = [
-        "python3", "main.py", "report", "--workspace", workspace,
+        _python_executable(), "main.py", "report", "--workspace", workspace,
     ]
     _append_repeated_options(command, "--submission", list(submission or []))
     _append_repeated_options(command, "--overlay-workspace", overlay_workspaces)
@@ -2444,7 +2489,7 @@ def _print_runtime_diff_command(
     :param submissions: Selected submission identifiers, or ``None`` for all.
     """
     command = [
-        "python3", "main.py", "diff-runtime-output", "--workspace", workspace,
+        _python_executable(), "main.py", "diff-runtime-output", "--workspace", workspace,
     ]
     _append_repeated_options(command, "--submission", submissions or ())
     _print_equivalent_command(command)
@@ -2655,11 +2700,11 @@ def _run_legacy_workflow(
 
     if args.report:
         # Compatibility path for existing scripts. New invocations should use
-        # `python3 main.py report` instead.
+        # Use the canonical report command instead.
         _run_report(milestone, cfg)
 
     if interactive:
-        _print_equivalent_command(["python3", "main.py", *command_arguments])
+        _print_equivalent_command([_python_executable(), "main.py", *command_arguments])
     return 0
 
 

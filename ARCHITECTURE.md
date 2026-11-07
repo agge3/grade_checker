@@ -52,6 +52,10 @@ invocations use the same command handlers without prompts. The no-argument
 entry point provides the interactive form of the legacy milestone workflow.
 Human-facing terminal messages use shared TTY-aware colors; redirected output,
 reports, and logs remain free of ANSI escape sequences.
+Workspace selectors display discovered workspace paths relative to the current
+directory while retaining the selected absolute path internally. The selector
+also identifies `<workspace-path>/` as the alias for the selected workspace
+root.
 
 The scripted legacy workflow's required command-line argument identifies a
 milestone configuration. For example, `milestone2-hugh` is converted to

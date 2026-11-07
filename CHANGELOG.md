@@ -20,6 +20,10 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Workspace-selection prompts now show discovered workspaces as paths relative
+  to the current directory and explain the `<workspace-path>/` workspace alias.
+- Interactive equivalent commands now use the active Python interpreter,
+  including virtual-environment interpreters, instead of assuming `python3`.
 - Compiled rubric comments are now grouped by top-level rubric sections, with
   indented `> (-N)` prefixes for rule comments and `(capped: -N, total: -M)` or
   `(total: -N)` deduction summaries in section headings. The capped form is

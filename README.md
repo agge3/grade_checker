@@ -563,6 +563,9 @@ belong in `overrides.json`.
 
 Console output and reports show the absolute workspace path once as a path
 prefix; paths inside the workspace are then displayed as `<workspace-path>/...`.
+Workspace-selection prompts display discovered workspaces relative to the
+current directory (for example, `grading-workspaces/milestone2`) and explain
+that `<workspace-path>/` refers to the selected workspace root.
 
 Use the explicit workspace reporting command for new invocations. Without a
 workspace, it presents the available grading workspaces as a
