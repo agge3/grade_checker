@@ -18,6 +18,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+- Added a self-contained `rubric-language-extension/` VS Code extension with a
+  TypeScript rubric language server, bundled diagnostics and completions, and
+  `.vsix` packaging that does not require Python or a Grade Checker checkout.
 - Added a reusable Milestone 4 automated rubric template covering import
   warnings, build failures, missing configured methods, and missing method
   documentation.

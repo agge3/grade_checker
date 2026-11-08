@@ -323,15 +323,16 @@ automated result and evidence. The rubric template supplies the generated rule
 title, deduction, placeholders, and student-facing comments; reporters and
 importers do not author student-facing prose.
 
-The optional local VS Code integration in `vscode-rubric/` adds a TextMate
-grammar for immediate rubric syntax coloring and launches
-`tools/rubric_language_server.py` over stdio. The language server delegates
-validation to `core.rubric.parse_rubric()` and publishes parser failures as
-LSP diagnostics, and supplies context-aware completions for declaration,
-aggregation, condition, and student-facing comment templates. The extension
-adds paired theme-aware decorations so text after `>` appears lighter than
-internal comments. This keeps editor validation aligned with checklist
-generation without adding another rubric parser or Python runtime dependency.
+The optional VS Code integration in `rubric-language-extension/` adds a TextMate
+grammar for immediate rubric syntax coloring and launches a bundled TypeScript
+language server over IPC. The server validates the editor-facing structural
+grammar, publishes failures as LSP diagnostics, and supplies context-aware
+completions for declaration, aggregation, condition, and student-facing comment
+templates. The extension adds paired theme-aware decorations so text after `>`
+appears lighter than internal comments. Rolldown bundles the extension and
+server into a standalone `.vsix`; the installed extension does not require
+Python or a Grade Checker checkout. The Python parser remains authoritative for
+grading and is covered by the existing parser tests.
 
 Configuration is passed explicitly to application components. `Fetcher`,
 `Build`, `Grader`, and `Reporter2` receive the configuration they need instead

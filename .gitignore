@@ -1,5 +1,7 @@
 .venv
-vscode-rubric/node_modules/
+rubric-language-extension/node_modules/
+rubric-language-extension/dist/
+*.vsix
 pyvenv.cfg
 lib/*
 __pycache__

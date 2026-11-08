@@ -4,6 +4,13 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
+			"label": "Build Rubric Language Extension",
+			"type": "shell",
+			"command": "npm",
+			"args": ["--prefix", "${workspaceFolder}/rubric-language-extension", "run", "build"],
+			"problemMatcher": []
+		},
+		{
 			"label": "Init Python venv",
 			"type": "shell",
 			"command": "source .venv/bin/activate"

@@ -399,42 +399,30 @@ comments are omitted.
 
 ### VS Code rubric language support
 
-The repository includes a small local VS Code extension under
-`vscode-rubric/`. It highlights `rubric.txt`, `rubric.md`, and `.rubric` files
-and runs the existing `core.rubric.parse_rubric()` parser as an LSP validator.
+The repository includes a standalone VS Code extension under
+`rubric-language-extension/`. It highlights `rubric.txt`, `rubric.md`, and
+`.rubric` files, validates the rubric grammar, and provides completion snippets.
 Invalid syntax appears as an editor diagnostic on the relevant source line.
 
-Install the JavaScript client dependency once, then start VS Code with the
-extension loaded for this repository:
+Build and install the self-contained extension:
 
 ```bash
-npm install --prefix vscode-rubric
-code --extensionDevelopmentPath="$PWD/vscode-rubric" "$PWD"
+cd rubric-language-extension
+npm install
+npm run package
+code --install-extension rubric-language-0.1.0.vsix
 ```
 
-Without the `code` command, open this repository normally in VS Code, run
-`npm install --prefix vscode-rubric` in a terminal, then open **Run and Debug**
-and choose **Run Grade Checker Rubric Extension**. Press `F5`; VS Code opens an
-`[Extension Development Host]` window with the rubric server active for this
-workspace.
+For extension development, open this repository in VS Code and press `F5` using
+**Run Grade Checker Rubric Extension**. The launch configuration uses the
+TypeScript language server from `rubric-language-extension/` and does not need
+Python or a project virtual environment.
 
-If the project virtual environment is active, the default `python3` command is
-usually sufficient. Otherwise set `rubric.languageServer.pythonPath` in VS
-Code, for example:
-
-```json
-{
-  "rubric.languageServer.pythonPath": "${workspaceFolder}/.venv/bin/python"
-}
-```
-
-The language server is intentionally local and stdlib-only. Its protocol
-adapter is `tools/rubric_language_server.py`; the TextMate grammar used for
-immediate coloring is `vscode-rubric/syntaxes/rubric.tmLanguage.json`. The
-extension also offers completion snippets for groups, rules, conditional
-comments, aggregations, and `>` student-facing comment templates. Student-
-facing comment text is shown in a lighter gray than internal `//` and block
-comments, with both colors defined for dark, light, and high-contrast themes.
+The extension server is written in TypeScript and bundled with Rolldown, so the
+installed `.vsix` has no Python runtime or Grade Checker checkout requirement.
+The TextMate grammar is in `rubric-language-extension/syntaxes/`, and the
+extension offers snippets for groups, rules, conditional comments,
+aggregations, and student-facing comment templates.
 
 ### Submission report contents
 

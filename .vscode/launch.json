@@ -8,8 +8,9 @@
 			"name": "Run Grade Checker Rubric Extension",
 			"type": "extensionHost",
 			"request": "launch",
+			"preLaunchTask": "Build Rubric Language Extension",
 			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}/vscode-rubric",
+				"--extensionDevelopmentPath=${workspaceFolder}/rubric-language-extension",
 				"${workspaceFolder}"
 			]
 		},
