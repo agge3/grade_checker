@@ -516,6 +516,57 @@ class RubricCommandTests(unittest.TestCase):
                 "Manual notes must survive.\n",
             )
 
+    def test_create_notes_override_replaces_existing_notes(self) -> None:
+        """Replace an existing notes file only when explicitly requested."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            references = workspace / "references"
+            student_root = workspace / "students" / "student01"
+            references.mkdir(parents=True)
+            student_root.mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            (student_root / "submission_metadata.json").write_text(
+                json.dumps({"identifier": "student01"}), encoding="utf-8"
+            )
+            rubric = references / "rubric.txt"
+            rubric.write_text(
+                "group: Root | sum\n"
+                "  rule: R-01 | Missing requirement | deduction=2\n"
+                "    comment_if: applied\n"
+                "      > Missing requirement.\n",
+                encoding="utf-8",
+            )
+            notes_path = student_root / "notes.txt"
+            notes_path.write_text("Manual notes.\n", encoding="utf-8")
+
+            self.assertEqual(
+                main.main([
+                    "generate-rubric-checklists",
+                    "--workspace", str(workspace),
+                    "--rubric", str(rubric),
+                    "--create-notes",
+                    "--existing", "override",
+                ]),
+                0,
+            )
+
+            self.assertEqual(notes_path.read_text(encoding="utf-8"), "")
+
+    def test_checklist_parser_exposes_notes_and_existing_options(self) -> None:
+        """Expose explicit notes creation and importer-style conflict policy."""
+        parsed = main._checklist_parser().parse_args([
+            "--create-notes", "--existing", "new",
+        ])
+
+        self.assertTrue(parsed.create_notes)
+        self.assertEqual(parsed.existing_policy, "new")
+
+    @patch("builtins.input", return_value="y")
+    def test_interactive_notes_selection_can_enable_generation(self, input_mock) -> None:
+        """Allow the terminal prompt to enable notes-file generation."""
+        self.assertTrue(main._select_create_notes_interactively())
+        input_mock.assert_called_once_with("Create notes.txt files? [y/N]: ")
+
     def test_generate_checklists_and_comments(self) -> None:
         """Create an editable checklist and compile its completed comments."""
         with tempfile.TemporaryDirectory() as directory:
@@ -542,6 +593,7 @@ class RubricCommandTests(unittest.TestCase):
                     "generate-rubric-checklists",
                     "--workspace", str(workspace),
                     "--rubric", str(rubric),
+                    "--create-notes",
                 ]),
                 0,
             )

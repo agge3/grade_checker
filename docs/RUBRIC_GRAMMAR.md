@@ -198,16 +198,18 @@ Run the workflow from the repository root with:
 ```bash
 python3 main.py generate-rubric-checklists \
   --workspace grading-workspaces/milestone2 \
-  --rubric grading-workspaces/milestone2/references/rubric.txt
+  --rubric grading-workspaces/milestone2/references/rubric.txt \
+  --create-notes
 ```
 
-This writes the reusable guidance to
-`references/rubric-comments.md`, an editable
-`students/<submission>/rubric-checklist.md`, and a plain-text
-`students/<submission>/notes.txt` for each selected submission. The checklist
+This writes an editable `students/<submission>/rubric-checklist.md` and, when
+`--create-notes` is supplied, a plain-text `students/<submission>/notes.txt`
+for each selected submission. The checklist
 contains standard Markdown checkboxes, a completion marker, relative links to
-the guidance, and additional comments for each selected rule. Submission-level
-notes are entered in `notes.txt`. The generated source digest prevents
+the guidance, and rule metadata. Each rule's first line contains its ID, title,
+deduction, and containing aggregation; automated findings are shown on a
+nested metadata line. Submission-level notes are entered in `notes.txt`. The
+generated source digest prevents
 comments from being compiled against a changed rubric accidentally.
 
 After every grader has completed the checklists, compile the student comments:

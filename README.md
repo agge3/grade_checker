@@ -368,18 +368,21 @@ python3 main.py generate-rubric-checklists \
 ```
 
 The command writes a checklist to `students/<submission>/rubric-checklist.md`
-and a plain-text notes file at
-`students/<submission>/notes.txt`. Graders check the applicable rules, write
-overall notes in `notes.txt`, and finish the `Grading status` marker. Existing checklists and
-notes files are preserved; `--overwrite` replaces only the checklist.
+and, when requested with `--create-notes`, a plain-text notes file at
+`students/<submission>/notes.txt`. In interactive mode, the command asks
+whether notes files should be created. Existing generated files are handled
+with `--existing cancel`, `--existing override`, or `--existing new`; override
+replaces both checklists and requested notes files.
 
 Rubrics may define expandable automated rules. Reporting writes normalized
 results to `students/<submission>/automated-findings.json`; checklist generation
-expands one rubric template into a compact checklist line for each matching
-finding. Every result is visible, failed deductions are checked automatically,
-and unchecking a failed line overrides only that deduction while retaining the
-original automated result and evidence. The generated comment text still comes
-from the rubric template.
+expands one rubric template into a compact checklist entry for each matching
+finding. Each rule entry shows its ID, title, deduction, and aggregation on the
+first line. Automated status, finding values, and evidence appear on a nested
+metadata line. Every result is visible, failed deductions are checked
+automatically, and unchecking a failed line overrides only that deduction while
+retaining the original automated result and evidence. The generated comment
+text still comes from the rubric template.
 
 The repository includes a reusable Milestone 4 rubric template at
 `milestones/milestone4-rubric.txt`. Copy it into the workspace as

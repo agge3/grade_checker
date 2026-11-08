@@ -19,7 +19,7 @@ import shlex
 import sys
 from pathlib import Path
 from collections.abc import Callable
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from core.workspace import Workspace, create_workspace as initialize_workspace
 from core.submission_importer import (
@@ -971,7 +971,30 @@ def _checklist_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Replace existing checklists; otherwise preserve grader edits",
+        help="Compatibility alias for --existing override",
+    )
+    notes_group = parser.add_mutually_exclusive_group()
+    notes_group.add_argument(
+        "--create-notes",
+        dest="create_notes",
+        action="store_true",
+        default=None,
+        help="Create or replace per-submission notes.txt files",
+    )
+    notes_group.add_argument(
+        "--no-create-notes",
+        dest="create_notes",
+        action="store_false",
+        help="Do not create or modify per-submission notes.txt files",
+    )
+    parser.add_argument(
+        "--existing",
+        choices=("cancel", "override", "new"),
+        dest="existing_policy",
+        help=(
+            "Action when generated checklist or notes files exist: cancel, "
+            "override, or create only missing files"
+        ),
     )
     return parser
 
@@ -1218,6 +1241,8 @@ def _print_rubric_checklist_command(
     rubric: Path,
     submissions: Sequence[str] | None,
     overwrite: bool,
+    create_notes: bool,
+    existing_policy: str | None,
 ) -> None:
     """Print the CLI equivalent for checklist generation.
 
@@ -1225,6 +1250,8 @@ def _print_rubric_checklist_command(
     :param rubric: Authoritative rubric path selected during execution.
     :param submissions: Explicit submissions selected, or ``None`` for all.
     :param overwrite: Whether existing checklists were replaced.
+    :param create_notes: Whether per-submission notes files were requested.
+    :param existing_policy: Action selected for existing generated files.
     """
     command = [
         _python_executable(), "main.py", "generate-rubric-checklists",
@@ -1233,7 +1260,97 @@ def _print_rubric_checklist_command(
     _append_repeated_options(command, "--submission", submissions or ())
     if overwrite:
         command.append("--overwrite")
+    if create_notes:
+        command.append("--create-notes")
+    _append_option(command, "--existing", existing_policy)
     _print_equivalent_command(command)
+
+
+def _select_create_notes_interactively() -> bool:
+    """Ask whether checklist generation should create per-submission notes.
+
+    :return: ``True`` when missing ``notes.txt`` files should be generated.
+    :raises ValueError: If the interactive choice is cancelled or invalid.
+    """
+    try:
+        import questionary
+    except ImportError:
+        questionary = None
+    if questionary is not None and sys.stdin.isatty() and sys.stdout.isatty():
+        selected = questionary.confirm(
+            "Create notes.txt files for submissions?", default=False
+        ).ask()
+        if selected is None:
+            raise ValueError("Notes-file selection was cancelled.")
+        return bool(selected)
+    selection = input("Create notes.txt files? [y/N]: ").strip().lower()
+    if not selection or selection in {"n", "no"}:
+        return False
+    if selection in {"y", "yes"}:
+        return True
+    raise ValueError("Notes-file selection must be yes or no.")
+
+
+def _print_rubric_file_conflicts(
+    workspace: Path,
+    conflicts: Mapping[str, Sequence[Path]],
+) -> None:
+    """Explain existing generated files affected by checklist generation.
+
+    :param workspace: Workspace containing the student directories.
+    :param conflicts: Student identifiers mapped to existing generated files.
+    """
+    print(_colorize("Existing rubric files were found.", "yellow"))
+    print(
+        "Cancel changes nothing. Override replaces the listed files. "
+        "Create only missing files preserves them."
+    )
+    for identifier, paths in conflicts.items():
+        print(f"  {_colorize(f'Submission {identifier}:', 'cyan')}")
+        for path in paths:
+            print(f"    {_display_workspace_path(workspace, path)}")
+
+
+def _select_existing_rubric_policy(
+    workspace: Path,
+    conflicts: Mapping[str, Sequence[Path]],
+) -> str:
+    """Choose how interactive checklist generation handles existing files.
+
+    :param workspace: Workspace containing the student directories.
+    :param conflicts: Student identifiers mapped to existing generated files.
+    :return: ``cancel``, ``override``, or ``new``.
+    :raises ValueError: If the selection is cancelled or invalid.
+    """
+    _print_rubric_file_conflicts(workspace, conflicts)
+    choices = (
+        ("Cancel generation (no files changed)", "cancel"),
+        ("Override existing rubric files", "override"),
+        ("Create only missing rubric files", "new"),
+    )
+    try:
+        import questionary
+    except ImportError:
+        questionary = None
+    if questionary is not None and sys.stdin.isatty() and sys.stdout.isatty():
+        selected = questionary.select(
+            "How should existing rubric files be handled?",
+            choices=[questionary.Choice(label, value=value) for label, value in choices],
+        ).ask()
+        if selected is None:
+            raise ValueError("Existing rubric-file policy selection was cancelled.")
+        return str(selected)
+    print("Select an existing-rubric-file action:")
+    for index, (label, _value) in enumerate(choices, start=1):
+        print(f"  {index}. {label}")
+    selection = input("Existing-rubric-file action number: ").strip()
+    try:
+        selected_index = int(selection) - 1
+    except ValueError as error:
+        raise ValueError("Existing-rubric-file action must be a number.") from error
+    if selected_index < 0 or selected_index >= len(choices):
+        raise ValueError("Existing-rubric-file action is out of range.")
+    return choices[selected_index][1]
 
 
 def generate_rubric_checklists(arguments: Sequence[str]) -> int:
@@ -1257,13 +1374,47 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
     rubric_text = rubric_path.read_text(encoding="utf-8")
     rubric_digest = _rubric_digest(rubric_text)
     selected = _resolve_selected_submissions(workspace, args.submission, interactive)
+    create_notes = args.create_notes
+    if create_notes is None:
+        create_notes = _select_create_notes_interactively() if interactive else False
+    existing_policy = args.existing_policy
+    if args.overwrite:
+        if existing_policy is not None and existing_policy != "override":
+            raise ValueError("--overwrite cannot be combined with a non-override --existing policy.")
+        existing_policy = "override"
+    conflicts: dict[str, list[Path]] = {}
+    for identifier in selected:
+        student_root = workspace / "students" / identifier
+        existing_files: list[Path] = []
+        checklist_path = student_root / "rubric-checklist.md"
+        if checklist_path.is_file():
+            existing_files.append(checklist_path)
+        notes_path = student_root / "notes.txt"
+        if create_notes and notes_path.is_file():
+            existing_files.append(notes_path)
+        if existing_files:
+            conflicts[identifier] = existing_files
+    if conflicts and existing_policy is None:
+        if interactive:
+            existing_policy = _select_existing_rubric_policy(workspace, conflicts)
+        else:
+            _print_rubric_file_conflicts(workspace, conflicts)
+            raise ValueError(
+                "Existing rubric files require --existing cancel, "
+                "--existing override, or --existing new."
+            )
+    if conflicts and existing_policy == "cancel":
+        print("Checklist generation cancelled; no files were changed.")
+        return 1
     names = load_submission_names(workspace)
     created: list[Path] = []
     skipped: list[Path] = []
     notes_created: list[Path] = []
     with record_run(workspace, "generate-rubric-checklists", {
         "rubric": str(rubric_path),
-        "overwrite": args.overwrite,
+        "overwrite": args.overwrite or existing_policy == "override",
+        "create_notes": create_notes,
+        "existing_policy": existing_policy or "none",
         "selected_submissions": selected,
     }) as run:
         run.record_inputs([
@@ -1277,14 +1428,22 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
             student_root = workspace / "students" / identifier
             checklist_path = student_root / "rubric-checklist.md"
             notes_path = student_root / "notes.txt"
-            if not notes_path.is_file():
-                notes_path = _ensure_student_notes_file(
-                    student_root,
-                    checklist_path,
-                )
+            if create_notes and (
+                not notes_path.is_file() or existing_policy == "override"
+            ):
+                if notes_path.is_file() and existing_policy == "override":
+                    run.archive(notes_path, f"overridden/students/{identifier}/notes.txt")
+                    notes_path.write_text("", encoding="utf-8")
+                else:
+                    notes_path = _ensure_student_notes_file(
+                        student_root,
+                        checklist_path,
+                    )
                 notes_created.append(notes_path)
                 run.archive(notes_path, f"students/{identifier}/notes.txt")
-            if checklist_path.exists() and not args.overwrite:
+            elif create_notes and notes_path.is_file():
+                skipped.append(notes_path)
+            if checklist_path.exists() and existing_policy != "override":
                 skipped.append(checklist_path)
                 continue
             rubric_target = rubric_path
@@ -1302,6 +1461,11 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
                 rubric_digest,
                 _load_automated_findings(student_root),
             )
+            if checklist_path.is_file() and existing_policy == "override":
+                run.archive(
+                    checklist_path,
+                    f"overridden/students/{identifier}/rubric-checklist.md",
+                )
             _write_generated_file(checklist_path, checklist)
             created.append(checklist_path)
             run.archive(
@@ -1316,7 +1480,7 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
         print(f"{_colorize('Notes files created:', 'green')} {len(notes_created)}")
     if skipped:
         print(
-            f"{_colorize('Existing checklists preserved:', 'yellow')} "
+            f"{_colorize('Existing rubric files preserved:', 'yellow')} "
             f"{len(skipped)} (use --overwrite to replace them)"
         )
     if interactive:
@@ -1324,6 +1488,8 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
             str(workspace), rubric_path,
             selected,
             args.overwrite,
+            create_notes,
+            existing_policy,
         )
     return 0
 

@@ -34,6 +34,13 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Rubric checklist generation now offers explicit notes-file creation and
+  importer-style cancel, override, or create-only-missing handling for
+  existing checklists and requested `notes.txt` files.
+
+- Rubric checklist rule entries now show the rule ID, title, deduction, and
+  aggregation on the primary line; automated finding metadata is rendered as
+  a separate nested line, with generated additional-comment fields omitted.
 - Rubric group declarations now have local identifiers, and leaf rule IDs are
   scoped by their full group path (for example, `overall.output.missing`).
 - Rubric checklists now use linked rule identifiers and contain only
@@ -67,6 +74,11 @@ maintainer must not move these entries into a numbered release or change
   methods, and deleted methods no longer satisfy method-existence checks.
 
 ### Fixed
+
+- Restored TextMate syntax highlighting for three-field groups and expandable
+  automated rubric declarations (`auto_rule`, metadata fields, and
+  `create_rule`); added extension regression coverage for supported rubric
+  declaration keywords.
 
 ### Deprecated
 
