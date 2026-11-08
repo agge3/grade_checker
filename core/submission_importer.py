@@ -12,6 +12,7 @@ from typing import Iterable, Literal, Mapping, TypedDict
 from zipfile import BadZipFile, ZipFile
 
 from core.markdown import relative_markdown_link, relative_markdown_path
+from core.rubric import AutomatedFinding
 from core.run_history import RunRecord, record_run
 from core.submission_names import display_submission_name, load_submission_names, sync_submission_names
 
@@ -285,6 +286,7 @@ class SubmissionImporter:
                         )
                         continue
                     result.submissions.append(submission)
+                    self._write_automated_findings(submission)
                     run.manifest["submissions"].append(submission.identifier)
                     run.archive(
                         submission.workspace / "submission_metadata.json",
@@ -318,6 +320,39 @@ class SubmissionImporter:
                 return result
         except BadZipFile as error:
             raise ValueError(f"Student-canvas-submissions '{self.archive_path}' is not a valid ZIP file.") from error
+
+    @staticmethod
+    def _write_automated_findings(submission: Submission) -> None:
+        """Write importer findings for one normalized submission.
+
+        :param submission: Imported submission whose warnings become findings.
+        :raises OSError: If the findings artifact cannot be written.
+        """
+        findings: list[AutomatedFinding] = [
+            {
+                "id": f"submission.warning:{index}",
+                "source": "importer",
+                "check": "submission.warning",
+                "status": "fail",
+                "values": {"warning": warning},
+                "evidence": ["submission_metadata.json"],
+            }
+            for index, warning in enumerate(submission.warnings, start=1)
+        ]
+        path = submission.workspace / "automated-findings.json"
+        existing: list[dict[str, object]] = []
+        if path.is_file():
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                loaded = []
+            if isinstance(loaded, list):
+                existing = [item for item in loaded if isinstance(item, dict)]
+        retained = [item for item in existing if item.get("source") != "importer"]
+        path.write_text(
+            json.dumps([*retained, *findings], indent=2) + "\n",
+            encoding="utf-8",
+        )
 
     def _raw_archive_destination(self) -> Path:
         """Choose the raw archive path without overwriting in new-only mode.

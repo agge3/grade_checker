@@ -246,6 +246,69 @@ group: Root | sum
 
         self.assertEqual(rule.comments[0].lines, ("Explain the issue to the student.",))
 
+    def test_expands_automated_rule_templates_and_defaults_failures_checked(self) -> None:
+        """Expand one method template into visible pass and fail rules."""
+        rubric_text = """\
+group: Root | sum
+  auto_rule: MISSING-METHOD | A method is missing
+    source: reporter
+    check: method.exists
+    for: required_methods
+    create_rule: MISSING-METHOD-{method.key} | Missing {method.signature} | deduction=1
+      comment_if: applied
+        > Missing {method.qualified_name}
+"""
+        findings = [
+            {
+                "id": "method.exists:A",
+                "source": "reporter",
+                "check": "method.exists",
+                "status": "pass",
+                "values": {
+                    "method.key": "A",
+                    "method.signature": "A()",
+                    "method.qualified_name": "C::A",
+                },
+                "evidence": ["report.txt"],
+            },
+            {
+                "id": "method.exists:B",
+                "source": "reporter",
+                "check": "method.exists",
+                "status": "fail",
+                "values": {
+                    "method.key": "B",
+                    "method.signature": "B()",
+                    "method.qualified_name": "C::B",
+                },
+                "evidence": ["report.txt"],
+            },
+        ]
+
+        checklist = render_rubric_checklist(
+            rubric_text, "rubric.txt", automated_findings=findings
+        )
+
+        self.assertIn("[**MISSING-METHOD-A**]", checklist)
+        self.assertIn("automated: PASS", checklist)
+        self.assertIn("[x] [**MISSING-METHOD-B**]", checklist)
+        self.assertIn("method: `C::B`", checklist)
+
+        parsed = parse_completed_checklist(
+            checklist.replace("[x] [**MISSING-METHOD-B**]", "[ ] [**MISSING-METHOD-B**]")
+        )
+        self.assertEqual(parsed.applied_rule_ids, frozenset())
+        compiled = render_compiled_comments(
+            rubric_text,
+            parsed,
+            "Ada Lovelace",
+            "checklist.md",
+            "rubric.txt",
+            automated_findings=findings,
+        )
+        self.assertIn("Calculated rubric deduction (audit only): -0", compiled)
+        self.assertNotIn("Missing C::B", compiled)
+
     def test_supports_line_block_and_jsdoc_comments(self) -> None:
         """Ignore internal comments while retaining student-facing templates."""
         rubric_text = """\

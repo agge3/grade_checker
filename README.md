@@ -364,6 +364,14 @@ and a plain-text notes file at
 overall notes in `notes.txt`, and finish the `Grading status` marker. Existing checklists and
 notes files are preserved; `--overwrite` replaces only the checklist.
 
+Rubrics may define expandable automated rules. Reporting writes normalized
+results to `students/<submission>/automated-findings.json`; checklist generation
+expands one rubric template into a compact checklist line for each matching
+finding. Every result is visible, failed deductions are checked automatically,
+and unchecking a failed line overrides only that deduction while retaining the
+original automated result and evidence. The generated comment text still comes
+from the rubric template.
+
 After all graders finish, compile the comments for every student:
 
 ```bash

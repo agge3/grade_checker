@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
-from typing import Literal, TypeAlias
+from typing import Literal, TypeAlias, TypedDict
 from urllib.parse import quote
 
 
@@ -69,6 +69,40 @@ class RubricRule:
     title: str
     deduction: Number
     comments: list[RubricComment] = field(default_factory=list)
+    automated_status: str | None = None
+    automated_values: dict[str, str] = field(default_factory=dict)
+    automated_evidence: tuple[str, ...] = ()
+
+
+class AutomatedFinding(TypedDict):
+    """Store one normalized result produced by an automated checker."""
+
+    id: str
+    source: str
+    check: str
+    status: str
+    values: dict[str, str]
+    evidence: list[str]
+
+
+@dataclass
+class AutomatedRuleTemplate:
+    """Describe a rubric rule family expanded from automated findings.
+
+    :param identifier: Stable identifier prefix for generated rule instances.
+    :param title: Human-readable description of the automated rule family.
+    :param source: Producer name expected for matching findings.
+    :param check: Finding check name that activates this template.
+    :param collection: Finding collection name used for expansion.
+    :param rule: Concrete rule template whose fields may contain placeholders.
+    """
+
+    identifier: str
+    title: str
+    source: str
+    check: str
+    collection: str
+    rule: RubricRule
 
 
 @dataclass
@@ -87,7 +121,7 @@ class RubricGroup:
     comments: list[RubricComment] = field(default_factory=list)
 
 
-RubricNode: TypeAlias = RubricGroup | RubricRule
+RubricNode: TypeAlias = RubricGroup | RubricRule | AutomatedRuleTemplate
 
 
 @dataclass(frozen=True)
@@ -179,6 +213,8 @@ _INDENT_WIDTH = 2
 _GROUP_PREFIX = "group:"
 _RULE_PREFIX = "rule:"
 _COMMENT_PREFIX = "comment_if:"
+_AUTO_RULE_PREFIX = "auto_rule:"
+_CREATE_RULE_PREFIX = "create_rule:"
 _COMMENT_TEXT_PREFIX = "__rubric_comment_text__:"
 _CAP_PATTERN = re.compile(r"^sum\(cap=(?P<cap>[0-9]+(?:\.[0-9]+)?)\)$")
 _SELECT_PATTERN = re.compile(
@@ -222,6 +258,69 @@ def parse_rubric(text: str) -> RubricGroup:
         raise ValueError(f"Unexpected rubric content on line {line_number}.")
     _collect_rule_ids(root)
     return root
+
+
+def expand_automated_rubric(
+    rubric: RubricGroup,
+    findings: list[AutomatedFinding],
+) -> RubricGroup:
+    """Expand automated rule templates into concrete rubric rules.
+
+    :param rubric: Parsed rubric containing zero or more automated templates.
+    :param findings: Automated results available for one submission.
+    :return: A concrete rubric copy suitable for checklist rendering and scoring.
+    :raises ValueError: If a finding has malformed values or a generated ID
+        collides with another rubric rule.
+    """
+    def substitute(value: str, finding: AutomatedFinding) -> str:
+        rendered = value
+        for key, replacement in finding["values"].items():
+            rendered = rendered.replace("{" + key + "}", replacement)
+            rendered = rendered.replace("{method." + key + "}", replacement)
+        return rendered
+
+    def expand_group(group: RubricGroup) -> RubricGroup:
+        children: list[RubricNode] = []
+        for child in group.children:
+            if isinstance(child, RubricGroup):
+                children.append(expand_group(child))
+                continue
+            if isinstance(child, RubricRule):
+                children.append(child)
+                continue
+            matching = [
+                finding for finding in findings
+                if finding["source"] == child.source
+                and finding["check"] == child.check
+            ]
+            for finding in matching:
+                instance_id = substitute(child.rule.identifier, finding)
+                instance_title = substitute(child.rule.title, finding)
+                children.append(RubricRule(
+                    instance_id,
+                    instance_title,
+                    child.rule.deduction,
+                    [
+                        RubricComment(
+                            comment.condition,
+                            tuple(substitute(line, finding) for line in comment.lines),
+                        )
+                        for comment in child.rule.comments
+                    ],
+                    finding["status"],
+                    dict(finding["values"]),
+                    tuple(finding["evidence"]),
+                ))
+        return RubricGroup(
+            group.title,
+            group.aggregation,
+            children,
+            list(group.comments),
+        )
+
+    expanded = expand_group(rubric)
+    _collect_rule_ids(expanded)
+    return expanded
 
 
 def aggregate_deductions(
@@ -518,6 +617,7 @@ def render_rubric_checklist(
     guidance_path: str,
     student_name: str = "",
     rubric_digest: str | None = None,
+    automated_findings: list[AutomatedFinding] | None = None,
 ) -> str:
     """Render a checkbox-only per-submission Markdown grading checklist.
 
@@ -525,10 +625,13 @@ def render_rubric_checklist(
     :param guidance_path: Relative path from the checklist to rubric guidance.
     :param student_name: Optional display name shown in the checklist heading.
     :param rubric_digest: Optional SHA-256 digest used to detect stale records.
+    :param automated_findings: Automated results used to expand rule templates.
     :return: Markdown checklist containing source links and rule checkboxes.
     :raises ValueError: If text is not a valid rubric.
     """
     rubric = parse_rubric(text)
+    if automated_findings is not None:
+        rubric = expand_automated_rubric(rubric, automated_findings)
     title = "# Rubric Checklist"
     if student_name:
         title += f" — {student_name}"
@@ -560,6 +663,7 @@ def render_compiled_comments(
     checklist_path: str,
     guidance_path: str,
     overall_notes: str | None = None,
+    automated_findings: list[AutomatedFinding] | None = None,
 ) -> str:
     """Compile active rubric comments and TA notes for one submission.
 
@@ -570,10 +674,13 @@ def render_compiled_comments(
     :param guidance_path: Relative or display path to rubric guidance.
     :param overall_notes: Notes read from the student's notes file. When
         omitted, legacy notes parsed from the checklist are used.
+    :param automated_findings: Automated results used to expand rule templates.
     :return: Sectioned Markdown comments with deduction summaries and TA notes.
     :raises ValueError: If the checklist contains an unknown rule identifier.
     """
     rubric = parse_rubric(rubric_text)
+    if automated_findings is not None:
+        rubric = expand_automated_rubric(rubric, automated_findings)
     evaluation = evaluate_rubric(rubric, set(checklist.applied_rule_ids))
     rules = _rule_map(rubric)
     rule_locations = _rule_locations(rubric)
@@ -811,6 +918,14 @@ def _render_guidance_group(
     for child in group.children:
         if isinstance(child, RubricGroup):
             _render_guidance_group(child, output, heading_level + 1)
+        elif isinstance(child, AutomatedRuleTemplate):
+            rule_level = "#" * min(heading_level + 1, 6)
+            output.extend([
+                f"{rule_level} {child.identifier}",
+                f"**{child.title}** — expands for `{child.collection}`.",
+                "",
+            ])
+            _render_guidance_comments(child.rule.comments, output)
         else:
             rule_level = "#" * min(heading_level + 1, 6)
             output.extend([
@@ -880,9 +995,20 @@ def _render_checklist_group(
             continue
         indentation = "  " * child_depth
         rule_anchor = _markdown_anchor(child.identifier)
+        checkbox = "x" if child.automated_status == "fail" else " "
+        metadata = ""
+        if child.automated_status is not None:
+            details = [f"automated: {child.automated_status.upper()}"]
+            method = child.automated_values.get("method.qualified_name")
+            if method:
+                details.append(f"method: `{method}`")
+            if child.automated_evidence:
+                evidence = child.automated_evidence[0]
+                details.append(f"evidence: [{evidence}]({evidence})")
+            metadata = f"  *({' ; '.join(details)})*"
         output.extend([
-            f"{indentation}- [ ] [**{child.identifier}**]({guidance_url}#{rule_anchor}) "
-            f"{child.title} — deduct `{_format_number(child.deduction)}`",
+            f"{indentation}- [{checkbox}] [**{child.identifier}**]({guidance_url}#{rule_anchor}) "
+            f"{child.title} — deduct `{_format_number(child.deduction)}`{metadata}",
             "",
         ])
 
@@ -900,7 +1026,7 @@ def _collect_rule_ids(group: RubricGroup) -> set[str]:
             if child.identifier in identifiers:
                 raise ValueError(f"Duplicate rubric rule ID: {child.identifier}.")
             identifiers.add(child.identifier)
-        else:
+        elif isinstance(child, RubricGroup):
             child_identifiers = _collect_rule_ids(child)
             duplicates = identifiers.intersection(child_identifiers)
             if duplicates:
@@ -1062,14 +1188,15 @@ def _parse_node(
             f"found {indentation}."
         )
 
+    if content.startswith(_AUTO_RULE_PREFIX):
+        return _parse_automated_rule(entries, index, expected_indent)
     if content.startswith(_GROUP_PREFIX):
         node: RubricNode = _parse_group_header(content, line_number)
     elif content.startswith(_RULE_PREFIX):
         node = _parse_rule_header(content, line_number)
     else:
-        raise ValueError(
-            f"Rubric line {line_number} must begin with 'group:' or 'rule:'."
-        )
+        raise ValueError(f"Rubric line {line_number} must begin with 'group:', "
+                         "'rule:', or 'auto_rule:'.")
 
     index += 1
     while index < len(entries) and entries[index][0] > expected_indent:
@@ -1098,6 +1225,77 @@ def _parse_node(
             "at least one student-facing comment."
         )
     return node, index
+
+
+def _parse_automated_rule(
+    entries: list[tuple[int, str, int]],
+    index: int,
+    expected_indent: int,
+) -> tuple[AutomatedRuleTemplate, int]:
+    """Parse one expandable automated-rule declaration.
+
+    :param entries: Non-empty rubric entries with indentation metadata.
+    :param index: Index of the automated-rule declaration.
+    :param expected_indent: Indentation of the declaration.
+    :return: Parsed template and the next unconsumed entry index.
+    :raises ValueError: If metadata or the generated rule declaration is absent.
+    """
+    _, content, line_number = entries[index]
+    header = content[len(_AUTO_RULE_PREFIX):].strip()
+    parts = [part.strip() for part in header.split("|")]
+    if len(parts) != 2 or not all(parts):
+        raise ValueError(
+            f"Automated rule on rubric line {line_number} must use 'id | title'."
+        )
+    identifier, title = parts
+    index += 1
+    metadata: dict[str, str] = {}
+    generated_rule: RubricRule | None = None
+    while index < len(entries) and entries[index][0] > expected_indent:
+        indentation, child_content, child_line = entries[index]
+        if indentation != expected_indent + _INDENT_WIDTH:
+            raise ValueError(f"Rubric line {child_line} skips an indentation level.")
+        if child_content.startswith(("source:", "check:", "for:")):
+            key, value = (part.strip() for part in child_content.split(":", 1))
+            if not value:
+                raise ValueError(f"Automated rule metadata on line {child_line} is empty.")
+            metadata[key] = value
+            index += 1
+            continue
+        if child_content.startswith(_CREATE_RULE_PREFIX):
+            payload = child_content[len(_CREATE_RULE_PREFIX):].strip()
+            rule_parts = [part.strip() for part in payload.split("|")]
+            if len(rule_parts) != 3 or not all(rule_parts):
+                raise ValueError(
+                    f"create_rule on rubric line {child_line} must use "
+                    "'id | title | deduction=N'."
+                )
+            rule_id, rule_title, deduction_text = rule_parts
+            if not deduction_text.startswith("deduction="):
+                raise ValueError(f"create_rule on rubric line {child_line} must declare deduction=N.")
+            generated_rule = RubricRule(
+                rule_id,
+                rule_title,
+                _parse_number(deduction_text[len("deduction="):], child_line),
+            )
+            index += 1
+            while index < len(entries) and entries[index][0] > indentation:
+                comment, index = _parse_comment(
+                    entries, index, entries[index][0]
+                )
+                generated_rule.comments.append(comment)
+            continue
+        raise ValueError(f"Unexpected automated-rule content on line {child_line}.")
+    missing = [key for key in ("source", "check", "for") if key not in metadata]
+    if missing or generated_rule is None:
+        details = ", ".join(missing) if missing else "create_rule"
+        raise ValueError(f"Automated rule '{identifier}' is missing {details}.")
+    if not generated_rule.comments:
+        raise ValueError(f"create_rule for '{identifier}' must include a comment_if block.")
+    return AutomatedRuleTemplate(
+        identifier, title, metadata["source"], metadata["check"], metadata["for"],
+        generated_rule,
+    ), index
 
 
 def _parse_group_header(content: str, line_number: int) -> RubricGroup:

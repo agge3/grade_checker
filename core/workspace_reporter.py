@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from typing import Callable, Mapping, TypedDict
 
 from core.markdown import relative_markdown_link, relative_markdown_path
+from core.rubric import AutomatedFinding
 from core.run_history import RunRecord, record_run
 from core.similarity import SimilarityAnalyzer, temporary_source_index
 from core.submission_names import (
@@ -354,6 +355,7 @@ class WorkspaceReporter:
                 for filename in (
                     "report.txt", "build-output.log", "runtime-output.log",
                     "runtime-output.diff", "submission_metadata.json",
+                    "automated-findings.json",
                 ):
                     artifact = submission_root / filename
                     if artifact.is_file():
@@ -768,6 +770,21 @@ class WorkspaceReporter:
         expected_output = self._check_expected_output(runtime_output)
         count_match = re.search(r"\((\d+) differing lines?\):", expected_output)
         different_line_count = int(count_match.group(1)) if count_match else None
+        existing_findings_path = submission_root / "automated-findings.json"
+        existing_findings: list[AutomatedFinding] = []
+        if existing_findings_path.is_file():
+            loaded_findings = json.loads(
+                existing_findings_path.read_text(encoding="utf-8")
+            )
+            if isinstance(loaded_findings, list):
+                existing_findings = [
+                    item for item in loaded_findings
+                    if isinstance(item, dict) and item.get("source") == "importer"
+                ]
+        automated_findings = [
+            *existing_findings,
+            *self._automated_findings(build_status, legacy_details),
+        ]
         student_files = metadata.get("student_files", metadata.get("files", []))
         criteria: list[CriterionResult] = [
             {
@@ -830,6 +847,9 @@ class WorkspaceReporter:
         (submission_root / "submission_metadata.json").write_text(
             json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
         )
+        (submission_root / "automated-findings.json").write_text(
+            json.dumps(automated_findings, indent=2) + "\n", encoding="utf-8"
+        )
         overrides = report_root / "overrides.json"
         if not overrides.exists():
             overrides.write_text("{}\n", encoding="utf-8")
@@ -848,7 +868,81 @@ class WorkspaceReporter:
             "criteria": criteria,
             "legacy_details": legacy_details,
             "workflow_flags": workflow_flags,
+            "automated_findings": automated_findings,
         }
+
+    @staticmethod
+    def _automated_findings(
+        build_status: str,
+        legacy_details: dict[str, object],
+    ) -> list[AutomatedFinding]:
+        """Build normalized automated rubric findings from report results.
+
+        :param build_status: Build outcome reported for the submission.
+        :param legacy_details: Method and documentation evidence collected by
+            the reporter.
+        :return: One finding for each automated check instance.
+        """
+        findings: list[AutomatedFinding] = [{
+            "id": "build.success",
+            "source": "reporter",
+            "check": "build.success",
+            "status": (
+                "pass" if build_status == "pass"
+                else "fail" if build_status == "fail"
+                else "not_run"
+            ),
+            "values": {},
+            "evidence": ["build-output.log"],
+        }]
+        methods = legacy_details.get("methods", {})
+        if isinstance(methods, dict):
+            for class_name, results in methods.items():
+                if not isinstance(results, list):
+                    continue
+                for result in results:
+                    text = str(result)
+                    qualified_name = text.split(": ", 1)[-1]
+                    method_name = qualified_name.rsplit("::", 1)[-1]
+                    values = {
+                        "method.key": qualified_name.replace("::", "."),
+                        "method.name": method_name,
+                        "method.qualified_name": qualified_name,
+                        "method.signature": qualified_name,
+                    }
+                    findings.append({
+                        "id": f"method.exists:{qualified_name}",
+                        "source": "reporter",
+                        "check": "method.exists",
+                        "status": "pass" if text.startswith("FOUND") else "fail",
+                        "values": values,
+                        "evidence": ["report.txt"],
+                    })
+        documentation = legacy_details.get("method_documentation", {})
+        if isinstance(documentation, dict):
+            for results in documentation.values():
+                if not isinstance(results, list):
+                    continue
+                for result in results:
+                    if not hasattr(result, "qualified_name"):
+                        continue
+                    qualified_name = str(result.qualified_name)
+                    method_name = qualified_name.rsplit("::", 1)[-1]
+                    values = {
+                        "method.key": qualified_name.replace("::", "."),
+                        "method.name": method_name,
+                        "method.qualified_name": qualified_name,
+                        "method.signature": qualified_name,
+                    }
+                    findings.append({
+                        "id": f"method.documentation:{qualified_name}",
+                        "source": "reporter",
+                        "check": "method.documentation",
+                        "status": "pass" if result.found else "fail",
+                        "values": values,
+                        "evidence": ["report.txt"],
+                    })
+        return findings
 
     def _generate_runtime_diff(
         self, submission_root: Path, runtime_output: str

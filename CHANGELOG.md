@@ -18,6 +18,11 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+- Added expandable automated rubric rules that generate per-finding checklist
+  entries from reporter results, including method existence and documentation
+  checks. Failed findings are checked by default, while the original result
+  and evidence remain visible when a TA overrides the deduction.
+
 ### Changed
 
 - Rubric checklists now use linked rule identifiers and contain only

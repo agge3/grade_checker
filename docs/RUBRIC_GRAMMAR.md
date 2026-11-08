@@ -23,6 +23,8 @@ templates; changing the grading rules still requires changing the source rubric.
 - A cap is part of the aggregation, such as sum(cap=20).
 - A comment is feedback text, not another scoring level.
 - The same stable rule identifier should be reused when a rubric is updated.
+- Automated rule templates can expand into one visible checklist rule per
+  reporter or importer finding.
 
 ## Grammar
 
@@ -55,6 +57,31 @@ rule: IDENTIFIER | TITLE | deduction=N
 The identifier should name one observable issue, for example OF-03-EXTRA.
 Different rules may have the same deduction amount; their identifiers and
 titles distinguish the issues.
+
+## Automated rule templates
+
+Automated rules keep the check implementation in the reporter or importer and
+keep deduction policy and student-facing wording in the rubric. A template can
+expand once for every matching finding:
+
+~~~text
+auto_rule: MISSING-METHOD | A method is missing
+  source: reporter
+  check: method.exists
+  for: required_methods
+  create_rule: MISSING-METHOD-{method.key} | Missing {method.signature} | deduction=1
+    comment_if: applied
+      > Missing {method.qualified_name}
+~~~
+
+`source` and `check` select normalized automated findings; `for` documents the
+collection being expanded. Each finding creates a concrete checklist rule.
+Placeholders such as `{method.key}`, `{method.signature}`, and
+`{method.qualified_name}` are substituted from finding values. Failed findings
+are checked by default, while passing findings remain visible and unchecked.
+The checkbox controls only whether the deduction applies, so unchecking a
+failed finding records a TA override without erasing the original automated
+result or its evidence.
 
 ## Conditional comments
 

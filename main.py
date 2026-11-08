@@ -45,6 +45,7 @@ from core.report_index import (
     ReportIndexResult,
 )
 from core.rubric import (
+    AutomatedFinding,
     parse_completed_checklist,
     render_compiled_comments,
     render_rubric_checklist,
@@ -1133,6 +1134,40 @@ def _rubric_digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _load_automated_findings(student_root: Path) -> list[AutomatedFinding]:
+    """Load normalized automated rubric findings for one submission.
+
+    :param student_root: Student directory containing the findings artifact.
+    :return: Valid findings, or an empty list when reporting has not run.
+    :raises ValueError: If the findings artifact is malformed.
+    """
+    path = student_root / "automated-findings.json"
+    if not path.is_file():
+        return []
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, list):
+        raise ValueError(f"Automated findings in '{path}' must be a list.")
+    findings: list[AutomatedFinding] = []
+    for item in value:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(key), str) for key in ("id", "source", "check", "status")
+        ):
+            raise ValueError(f"Automated finding in '{path}' is malformed.")
+        values = item.get("values", {})
+        evidence = item.get("evidence", [])
+        if not isinstance(values, dict) or not isinstance(evidence, list):
+            raise ValueError(f"Automated finding in '{path}' has invalid values or evidence.")
+        findings.append({
+            "id": str(item["id"]),
+            "source": str(item["source"]),
+            "check": str(item["check"]),
+            "status": str(item["status"]),
+            "values": {str(key): str(value) for key, value in values.items()},
+            "evidence": [str(value) for value in evidence],
+        })
+    return findings
+
+
 def _write_generated_file(path: Path, content: str) -> None:
     """Create a generated text file and its parent directories.
 
@@ -1257,6 +1292,7 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
                 rubric_link,
                 display_submission_name(identifier, names),
                 rubric_digest,
+                _load_automated_findings(student_root),
             )
             _write_generated_file(checklist_path, checklist)
             created.append(checklist_path)
@@ -1377,6 +1413,9 @@ def generate_comments(arguments: Sequence[str]) -> int:
             notes_path = checklist_path.parent / "notes.txt"
             if notes_path.is_file():
                 input_paths.append(notes_path)
+            findings_path = checklist_path.parent / "automated-findings.json"
+            if findings_path.is_file():
+                input_paths.append(findings_path)
         run.record_inputs(input_paths)
         for identifier, checklist_path in zip(selected, checklist_paths):
             checklist = parse_completed_checklist(
@@ -1409,6 +1448,7 @@ def generate_comments(arguments: Sequence[str]) -> int:
                 checklist_link,
                 rubric_link,
                 notes_text,
+                _load_automated_findings(checklist_path.parent),
             )))
         rubric_link = os.path.relpath(rubric_path, output_path.parent).replace(os.sep, "/")
         lines = [

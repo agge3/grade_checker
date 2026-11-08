@@ -313,6 +313,16 @@ completed checklists and notes files and writes the aggregate `comments.md`,
 grouping comments by each root section and reporting effective versus pre-cap
 deductions in section headings.
 
+Rubrics may also declare expandable `auto_rule` templates. `WorkspaceReporter`
+writes normalized per-submission results to
+`students/<submission>/automated-findings.json`; checklist generation expands
+matching templates into one compact rule line per finding. Failed automated
+findings are checked by default, all findings remain visible, and a grader can
+uncheck a failed rule to override only its deduction while retaining the
+automated result and evidence. The rubric template supplies the generated rule
+title, deduction, placeholders, and student-facing comments; reporters and
+importers do not author student-facing prose.
+
 The optional local VS Code integration in `vscode-rubric/` adds a TextMate
 grammar for immediate rubric syntax coloring and launches
 `tools/rubric_language_server.py` over stdio. The language server delegates
