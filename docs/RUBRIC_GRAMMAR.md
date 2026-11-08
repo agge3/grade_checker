@@ -207,9 +207,10 @@ This writes an editable `students/<submission>/rubric-checklist.md` and, when
 for each selected submission. The checklist
 contains standard Markdown checkboxes, a completion marker, relative links to
 the guidance, and rule metadata. Each rule's first line contains its ID, title,
-deduction, and containing aggregation; automated findings are shown on a
-nested metadata line. Submission-level notes are entered in `notes.txt`. The
-generated source digest prevents
+deduction; the containing group's aggregation remains on the group line.
+Automated findings are shown on a nested metadata line. The metadata line contains only the automated result and
+evidence; other finding variables are omitted. Submission-level notes are
+entered in `notes.txt`. The generated source digest prevents
 comments from being compiled against a changed rubric accidentally.
 
 After every grader has completed the checklists, compile the student comments:

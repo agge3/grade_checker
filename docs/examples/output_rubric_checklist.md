@@ -18,13 +18,11 @@ Grading status: [ ] complete
 
     - [Rubric guidance](output_rubric_comments.md#test-cases-failed)
 
-      - [ ] **O-TC1** Test case 1 produces an incorrect result — deduct `10`
+      - [ ] **O-TC1** Test case 1 produces an incorrect result — deduction `10`
         - [Rubric guidance](output_rubric_comments.md#o-tc1)
-        - Additional comment: ____________________________________________
 
-      - [ ] **O-TC2** Test case 2 produces an incorrect result — deduct `10`
+      - [ ] **O-TC2** Test case 2 produces an incorrect result — deduction `10`
         - [Rubric guidance](output_rubric_comments.md#o-tc2)
-        - Additional comment: ____________________________________________
 
   - **Output Format** — `sum(cap=20)`
 
@@ -35,14 +33,11 @@ Grading status: [ ] complete
         - [Rubric guidance](output_rubric_comments.md#format-conflict)
         - Select at most one applicable rule in this group.
 
-          - [ ] **OF-01** Required component is missing — deduct `2`
+          - [ ] **OF-01** Required component is missing — deduction `2`
             - [Rubric guidance](output_rubric_comments.md#of-01)
-            - Additional comment: ________________________________________
 
-          - [ ] **OF-02** Component has an incorrect value — deduct `1`
+          - [ ] **OF-02** Component has an incorrect value — deduction `1`
             - [Rubric guidance](output_rubric_comments.md#of-02)
-            - Additional comment: ________________________________________
 
-          - [ ] **OF-03** Component has an incorrect format — deduct `1`
+          - [ ] **OF-03** Component has an incorrect format — deduction `1`
             - [Rubric guidance](output_rubric_comments.md#of-03)
-            - Additional comment: ________________________________________

@@ -38,9 +38,9 @@ maintainer must not move these entries into a numbered release or change
   importer-style cancel, override, or create-only-missing handling for
   existing checklists and requested `notes.txt` files.
 
-- Rubric checklist rule entries now show the rule ID, title, deduction, and
-  aggregation on the primary line; automated finding metadata is rendered as
-  a separate nested line, with generated additional-comment fields omitted.
+- Rubric checklist rule entries now show the rule ID, title, and deduction on
+  the primary line; group aggregations remain on group lines, while automated
+  results and evidence are rendered on a separate nested line.
 - Rubric group declarations now have local identifiers, and leaf rule IDs are
   scoped by their full group path (for example, `overall.output.missing`).
 - Rubric checklists now use linked rule identifiers and contain only

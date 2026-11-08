@@ -1070,21 +1070,20 @@ def _render_checklist_group(
         indentation = "  " * child_depth
         rule_anchor = _markdown_anchor(child.identifier)
         checkbox = "x" if child.automated_status == "fail" else " "
-        metadata = ""
+        output.append(
+            f"{indentation}- [{checkbox}] [**{child.identifier}**]"
+            f"({guidance_url}#{rule_anchor}) {child.title}"
+            f" — deduction `{_format_number(child.deduction)}`"
+        )
         if child.automated_status is not None:
-            details = [f"automated: {child.automated_status.upper()}"]
-            method = child.automated_values.get("method.qualified_name")
-            if method:
-                details.append(f"method: `{method}`")
+            details = [f"status=`{child.automated_status.upper()}`"]
             if child.automated_evidence:
-                evidence = child.automated_evidence[0]
-                details.append(f"evidence: [{evidence}]({evidence})")
-            metadata = f"  *({' ; '.join(details)})*"
-        output.extend([
-            f"{indentation}- [{checkbox}] [**{child.identifier}**]({guidance_url}#{rule_anchor}) "
-            f"{child.title} — deduct `{_format_number(child.deduction)}`{metadata}",
-            "",
-        ])
+                evidence = ", ".join(
+                    f"[{path}]({path})" for path in child.automated_evidence
+                )
+                details.append(f"evidence={evidence}")
+            output.append(f"{indentation}  - Auto rule: {'; '.join(details)}")
+        output.append("")
 
 
 def _collect_rule_ids(group: RubricGroup) -> set[str]:

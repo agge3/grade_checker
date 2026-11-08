@@ -126,6 +126,8 @@ group: overall | Overall | sum
         self.assertIn("[**OF-01**](../../references/rubric-comments.md#of-01)", checklist)
         self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist)
         self.assertIn("[ ] [**OF-01**]", checklist)
+        self.assertIn("deduction `2`", checklist)
+        self.assertNotIn("OF-01**](../../references/rubric-comments.md#of-01) Missing component — deduction `2` — aggregation", checklist)
         self.assertNotIn("Additional comment:", checklist)
         self.assertNotIn("Student:", checklist)
         self.assertNotIn("Submission:", checklist)
@@ -145,8 +147,8 @@ group: overall | Overall | sum
             .replace("[ ] [**OF-01**]", "[x] [**OF-01**]")
         )
         checklist = checklist.replace(
-            "Test case 1 fails — deduct `10`\n",
-            "Test case 1 fails — deduct `10`\n"
+            "Test case 1 fails — deduction `10`\n",
+            "Test case 1 fails — deduction `10`\n"
             "  - Additional comment: observed wrong value\n",
         )
         parsed = parse_completed_checklist(checklist)
@@ -194,8 +196,8 @@ group: Root | sum
             .replace("[ ] [**R-02**]", "[x] [**R-02**]")
         )
         checklist_text = checklist_text.replace(
-            "Missing output — deduct `2`\n",
-            "Missing output — deduct `2`\n"
+            "Missing output — deduction `2`\n",
+            "Missing output — deduction `2`\n"
             "  - Additional comment: Specific grader detail\n",
         )
         checklist = parse_completed_checklist(checklist_text)
@@ -323,9 +325,17 @@ group: Root | sum
         )
 
         self.assertIn("[**MISSING-METHOD-A**]", checklist)
-        self.assertIn("automated: PASS", checklist)
+        self.assertIn(
+            "deduction `1`\n"
+            "  - Auto rule: status=`PASS`; "
+            "evidence=[report.txt](report.txt)",
+            checklist,
+        )
         self.assertIn("[x] [**MISSING-METHOD-B**]", checklist)
-        self.assertIn("method: `C::B`", checklist)
+        self.assertIn("Auto rule: status=`FAIL`; evidence=[report.txt](report.txt)", checklist)
+        self.assertNotIn("method.key=", checklist)
+        self.assertNotIn("method.signature=", checklist)
+        self.assertNotIn("method.qualified_name=", checklist)
 
         parsed = parse_completed_checklist(
             checklist.replace("[x] [**MISSING-METHOD-B**]", "[ ] [**MISSING-METHOD-B**]")

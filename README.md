@@ -377,9 +377,10 @@ replaces both checklists and requested notes files.
 Rubrics may define expandable automated rules. Reporting writes normalized
 results to `students/<submission>/automated-findings.json`; checklist generation
 expands one rubric template into a compact checklist entry for each matching
-finding. Each rule entry shows its ID, title, deduction, and aggregation on the
-first line. Automated status, finding values, and evidence appear on a nested
-metadata line. Every result is visible, failed deductions are checked
+finding. Each rule entry shows its ID, title, and deduction on the first line;
+the containing group's aggregation remains on the group line. The automated result and evidence appear on a nested metadata line;
+other finding variables are intentionally omitted from the checklist. Every
+result is visible, failed deductions are checked
 automatically, and unchecking a failed line overrides only that deduction while
 retaining the original automated result and evidence. The generated comment
 text still comes from the rubric template.

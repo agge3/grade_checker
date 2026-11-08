@@ -187,9 +187,10 @@ the original archive.
 8. The application produces a report for every submission, including
    successes, failures, warnings, evidence, and checks requiring manual review.
 9. The TA generates and completes one Markdown rubric checklist per submission,
-   using relative links to the reusable rubric guidance and recording any
-   student-specific comments in that checklist and overall notes in the
-   submission's `notes.txt` file.
+   using relative links to the reusable rubric guidance and recording overall
+   notes in the submission's `notes.txt` file. Each rule entry includes its
+   deduction and aggregation, with the automated result and evidence shown
+   beneath the rule when available.
 10. After all checklists are complete, the application compiles the comments for
    every student; the TA transfers the resulting comments and points into the
    spreadsheet. Structured corrections to automated findings remain in
