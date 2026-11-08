@@ -335,6 +335,11 @@ def _import_submissions_parser(
         help="Required student filename; may be repeated",
     )
     parser.add_argument(
+        "--cmake-file",
+        dest="cmake_file",
+        help="CMake project filename submitted by each student (defaults to CMakeLists.txt)",
+    )
+    parser.add_argument(
         "--optional-file",
         action="append",
         dest="optional_files",
@@ -401,6 +406,7 @@ def _print_import_command(
     submissions: list[str] | None = None,
     command_path: Sequence[str] = ("import-student-canvas-submissions",),
     existing_policy: str | None = None,
+    cmake_file: str = "CMakeLists.txt",
 ) -> None:
     """Print a shell command equivalent to the completed import prompts.
 
@@ -408,6 +414,7 @@ def _print_import_command(
     :param student_canvas_submissions: Student-canvas-submissions ZIP path.
     :param required_files: Required student filenames accepted during import.
     :param optional_files: Optional filenames accepted during import.
+    :param cmake_file: CMake project filename accepted during import.
     :param submissions: Optional source names or identifiers selected for import.
     :param command_path: CLI tokens identifying the import workflow.
     :param existing_policy: Explicit action selected for existing submissions.
@@ -423,6 +430,7 @@ def _print_import_command(
     ]
     for required_file in required_files:
         command.extend(("--required-file", required_file))
+    _append_option(command, "--cmake-file", cmake_file)
     for optional_file in optional_files:
         command.extend(("--optional-file", optional_file))
     for submission in submissions or []:
@@ -1680,6 +1688,23 @@ def import_submissions(
             raise ValueError("Required filename prompt was cancelled.")
         required_file = _clean_entered_value(required_file)
         required_files = [required_file]
+    cmake_file = args.cmake_file
+    if cmake_file is None and sys.stdin.isatty() and sys.stdout.isatty():
+        interactive = True
+        if questionary is None:
+            cmake_file = _clean_entered_value(
+                input("CMake project filename [CMakeLists.txt]: ")
+            )
+        else:
+            cmake_file = questionary.text(
+                "CMake project filename:", default="CMakeLists.txt"
+            ).ask()
+            if cmake_file is None:
+                raise ValueError("CMake filename prompt was cancelled.")
+            cmake_file = _clean_entered_value(cmake_file)
+    cmake_file = _clean_entered_value(cmake_file or "CMakeLists.txt")
+    if cmake_file and cmake_file not in required_files:
+        required_files = [*required_files, cmake_file]
     optional_files = args.optional_files
     configured_optional = configured_submission.get("optional_files", [])
     if optional_files is None and isinstance(configured_optional, list):
@@ -1769,11 +1794,12 @@ def import_submissions(
         _print_import_command(
             workspace_value,
             submissions_value,
-            required_files,
+            [item for item in required_files if item != cmake_file],
             optional_files,
             selected_submissions,
             command_path,
             existing_policy if conflicts or raw_conflict else None,
+            cmake_file,
         )
     return 0
 

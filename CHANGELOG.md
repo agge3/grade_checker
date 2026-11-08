@@ -18,6 +18,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+- Added a CMake filename prompt and `--cmake-file` option to student imports;
+  the selected project file is copied and tracked as a required submission file.
+
 - Added a self-contained `rubric-language-extension/` VS Code extension with a
   TypeScript rubric language server, bundled diagnostics and completions, and
   `.vsix` packaging that does not require Python or a Grade Checker checkout.

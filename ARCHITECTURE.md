@@ -89,6 +89,9 @@ provenance plus manual-review warnings in metadata at its root. Structured
 submission rules are optional milestone configuration under
 `submission.required_files` and `submission.optional_files`; the legacy
 `files` setting remains reserved for instructor/template files. The importer
+also asks for the submitted CMake project filename in interactive mode (default
+`CMakeLists.txt`) and includes it among the required student files. The same
+choice is available to scripted imports through `--cmake-file`.
 also updates the workspace-level cumulative `import-summary.md` and
 `import-state.json` with the latest per-submission import statuses and
 manual-review warnings. `warning` status values in the summary table link to the

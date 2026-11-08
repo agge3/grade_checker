@@ -296,9 +296,10 @@ class ConsolidatedImportCommandTests(unittest.TestCase):
     def test_import_parser_accepts_existing_submission_policy(self) -> None:
         """Expose the non-interactive collision policy option."""
         parsed = main._import_submissions_parser().parse_args([
-            "--existing", "new",
+            "--existing", "new", "--cmake-file", "BuildLists.txt",
         ])
         self.assertEqual(parsed.existing_policy, "new")
+        self.assertEqual(parsed.cmake_file, "BuildLists.txt")
 
     @patch("main.sys.stdin.isatty", return_value=False)
     @patch("main.sys.stdout.isatty", return_value=False)
@@ -347,7 +348,8 @@ class ConsolidatedImportCommandTests(unittest.TestCase):
             "student-submissions multiple-canvas-submissions --workspace "
             "'workspace with spaces' --student-canvas-submissions "
             "'bulk submissions.zip' --required-file submission.cpp "
-            "--optional-file README.md --submission student_123",
+            "--cmake-file CMakeLists.txt --optional-file README.md "
+            "--submission student_123",
         )
 
     def test_import_object_menu_uses_keyboard_selector_in_a_tty(self) -> None:

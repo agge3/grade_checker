@@ -145,8 +145,13 @@ python3 main.py import student-submissions multiple-canvas-submissions \
   --workspace grading-workspaces/milestone2 \
   --student-canvas-submissions student-canvas-submissions.zip \
   --required-file milestone2.cpp \
+  --cmake-file CMakeLists.txt \
   --submission student_123
 ```
+
+Interactive imports ask for the submitted CMake project filename and default
+to `CMakeLists.txt`. The selected file is accepted and copied with the other
+student source files; it is treated as required for the imported submission.
 
 Repeat `--submission` to import several selected submissions. If the option is
 omitted in an interactive terminal, the importer first asks whether all
@@ -165,6 +170,7 @@ python3 main.py import student-submissions multiple-canvas-submissions \
   --workspace grading-workspaces/milestone2 \
   --student-canvas-submissions student-canvas-submissions.zip \
   --required-file milestone2.cpp \
+  --cmake-file CMakeLists.txt \
   --existing new
 ```
 
