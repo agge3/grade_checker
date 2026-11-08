@@ -38,6 +38,39 @@ group: Overall Program Output | sum(cap=50)
 class RubricTests(unittest.TestCase):
     """Verify the structured rubric grammar and checklist renderer."""
 
+    def test_scopes_rule_ids_by_group_path(self) -> None:
+        """Build absolute rule IDs from local group and rule identifiers."""
+        rubric_text = """\
+group: overall | Overall | sum
+  group: output | Output | sum
+    rule: missing | Missing output | deduction=2
+      comment_if: applied
+        > Explain the missing output.
+  group: documentation | Documentation | sum
+    rule: missing | Missing documentation | deduction=1
+      comment_if: applied
+        > Explain the missing documentation.
+"""
+        rubric = parse_rubric(rubric_text)
+
+        self.assertEqual(rubric.identifier, "overall")
+        self.assertEqual(rubric.children[0].identifier, "output")
+        output_rule = rubric.children[0].children[0]
+        documentation_rule = rubric.children[1].children[0]
+        self.assertEqual(output_rule.identifier, "overall.output.missing")
+        self.assertEqual(
+            documentation_rule.identifier,
+            "overall.documentation.missing",
+        )
+        self.assertEqual(
+            calculate_deduction(rubric, {"overall.output.missing"}),
+            2,
+        )
+
+        checklist = render_rubric_checklist(rubric_text, "rubric.md")
+        self.assertIn("[**overall.output.missing**]", checklist)
+        self.assertIn("[**overall.documentation.missing**]", checklist)
+
     def test_parse_preserves_groups_rules_and_comments(self) -> None:
         """Parse the example tree with its aggregation and comment metadata."""
         rubric = parse_rubric(RUBRIC_TEXT)

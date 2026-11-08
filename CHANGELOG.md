@@ -25,6 +25,8 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Rubric group declarations now have local identifiers, and leaf rule IDs are
+  scoped by their full group path (for example, `overall.output.missing`).
 - Rubric checklists now use linked rule identifiers and contain only
   selection/completion checkboxes; blank student, submission, and additional
   comment fields were removed.

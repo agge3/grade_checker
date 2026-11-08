@@ -262,7 +262,7 @@ def _completion_items(
     return [
         _completion_item(
             "group",
-            "group: ${1:Group title} | ${2:sum}\n  rule: ${3:R-01} | ${4:Issue title} | deduction=${5:1}\n    comment_if: applied\n      > ${6:Student-facing explanation.}",
+            "group: ${1:group-id} | ${2:Group title} | ${3:sum}\n  rule: ${4:R-01} | ${5:Issue title} | deduction=${6:1}\n    comment_if: applied\n      > ${7:Student-facing explanation.}",
             "Create a group with one starter rule and its required comment.",
             kind=_COMPLETION_KIND_SNIPPET,
             snippet=True,

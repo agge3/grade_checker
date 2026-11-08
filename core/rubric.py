@@ -72,6 +72,15 @@ class RubricRule:
     automated_status: str | None = None
     automated_values: dict[str, str] = field(default_factory=dict)
     automated_evidence: tuple[str, ...] = ()
+    local_identifier: str | None = None
+
+    def __post_init__(self) -> None:
+        """Retain the declaration-level identifier before scoping is applied.
+
+        :return: None.
+        """
+        if self.local_identifier is None:
+            self.local_identifier = self.identifier
 
 
 class AutomatedFinding(TypedDict):
@@ -109,16 +118,19 @@ class AutomatedRuleTemplate:
 class RubricGroup:
     """Represent a hierarchical rubric group.
 
+    :param identifier: Local stable identifier for this group.
     :param title: Human-readable category or deduction-pool name.
     :param aggregation: Operation used to combine child deductions.
     :param children: Nested groups and leaf deduction rules.
     :param comments: Conditional comments available for the group.
     """
 
+    identifier: str
     title: str
     aggregation: Aggregation
     children: list[RubricNode] = field(default_factory=list)
     comments: list[RubricComment] = field(default_factory=list)
+    absolute_identifier: str | None = None
 
 
 RubricNode: TypeAlias = RubricGroup | RubricRule | AutomatedRuleTemplate
@@ -256,6 +268,7 @@ def parse_rubric(text: str) -> RubricGroup:
     if next_index != len(entries):
         line_number = entries[next_index][2]
         raise ValueError(f"Unexpected rubric content on line {line_number}.")
+    _assign_absolute_ids(root)
     _collect_rule_ids(root)
     return root
 
@@ -294,7 +307,10 @@ def expand_automated_rubric(
                 and finding["check"] == child.check
             ]
             for finding in matching:
-                instance_id = substitute(child.rule.identifier, finding)
+                instance_id = substitute(
+                    child.rule.local_identifier or child.rule.identifier,
+                    finding,
+                )
                 instance_title = substitute(child.rule.title, finding)
                 children.append(RubricRule(
                     instance_id,
@@ -312,13 +328,16 @@ def expand_automated_rubric(
                     tuple(finding["evidence"]),
                 ))
         return RubricGroup(
+            group.identifier,
             group.title,
             group.aggregation,
             children,
             list(group.comments),
+            group.absolute_identifier,
         )
 
     expanded = expand_group(rubric)
+    _assign_absolute_ids(expanded)
     _collect_rule_ids(expanded)
     return expanded
 
@@ -887,6 +906,40 @@ def _rule_map(group: RubricGroup) -> dict[str, RubricRule]:
     return result
 
 
+def _assign_absolute_ids(group: RubricGroup, ancestors: tuple[str, ...] = ()) -> None:
+    """Assign absolute identifiers to a rubric tree from local declarations.
+
+    :param group: Group whose identifier and descendants should be scoped.
+    :param ancestors: Absolute identifier components inherited from parents.
+    :return: None.
+    :raises ValueError: If a declared identifier contains a separator or a rule
+        identifier is empty.
+    """
+    if "." in group.identifier:
+        raise ValueError(
+            f"Rubric group ID '{group.identifier}' cannot contain '.'."
+        )
+    path = (*ancestors, *((group.identifier,) if group.identifier else ()))
+    group.absolute_identifier = ".".join(path) or None
+    for child in group.children:
+        if isinstance(child, RubricGroup):
+            _assign_absolute_ids(child, path)
+            continue
+        if isinstance(child, AutomatedRuleTemplate):
+            local_identifier = child.rule.local_identifier or child.rule.identifier
+            child.rule.identifier = ".".join((*path, local_identifier))
+            child.rule.local_identifier = local_identifier
+            continue
+        local_identifier = child.local_identifier or child.identifier
+        if not local_identifier or "." in local_identifier:
+            raise ValueError(
+                f"Rubric rule ID '{local_identifier}' must be non-empty and "
+                "cannot contain '.'."
+            )
+        child.identifier = ".".join((*path, local_identifier))
+        child.local_identifier = local_identifier
+
+
 def _markdown_anchor(value: str) -> str:
     """Convert a heading value into a stable lowercase Markdown anchor.
 
@@ -895,6 +948,17 @@ def _markdown_anchor(value: str) -> str:
     """
     anchor = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
     return anchor or "rubric"
+
+
+def _group_anchor(group: RubricGroup) -> str:
+    """Return the Markdown anchor shared by group guidance and checklists.
+
+    :param group: Group whose title and absolute ID identify the anchor.
+    :return: Stable Markdown anchor text.
+    """
+    return _markdown_anchor(
+        f"{group.title} {group.absolute_identifier or group.identifier}"
+    )
 
 
 def _render_guidance_group(
@@ -910,7 +974,7 @@ def _render_guidance_group(
     """
     level = "#" * min(heading_level, 6)
     output.extend([
-        f"{level} {group.title}",
+        f"{level} {group.title} — `{group.identifier}`",
         f"**Aggregation:** `{group.aggregation.display()}`",
         "",
     ])
@@ -967,10 +1031,10 @@ def _render_checklist_group(
     :param guidance_url: Relative URL to the master guidance document.
     :param root: Whether this is the root group heading.
     """
-    anchor = _markdown_anchor(group.title)
+    anchor = _group_anchor(group)
     if root:
         output.extend([
-            f"## {group.title}",
+            f"## {group.title} — `{group.identifier}`",
             "",
             f"- [Source rubric]({guidance_url}#{anchor})",
             "",
@@ -979,7 +1043,8 @@ def _render_checklist_group(
     else:
         indentation = "  " * depth
         output.extend([
-            f"{indentation}- **{group.title}** — `{group.aggregation.display()}`",
+            f"{indentation}- **{group.title}** (`{group.identifier}`) — "
+            f"`{group.aggregation.display()}`",
             f"{indentation}  - [Source rubric]({guidance_url}#{anchor})",
         ])
         if group.aggregation.name == "select" and group.aggregation.count is not None:
@@ -1027,12 +1092,9 @@ def _collect_rule_ids(group: RubricGroup) -> set[str]:
                 raise ValueError(f"Duplicate rubric rule ID: {child.identifier}.")
             identifiers.add(child.identifier)
         elif isinstance(child, RubricGroup):
-            child_identifiers = _collect_rule_ids(child)
-            duplicates = identifiers.intersection(child_identifiers)
-            if duplicates:
-                duplicate = ", ".join(sorted(duplicates))
-                raise ValueError(f"Duplicate rubric rule ID(s): {duplicate}.")
-            identifiers.update(child_identifiers)
+            identifiers.update(_collect_rule_ids(child))
+        elif isinstance(child, AutomatedRuleTemplate):
+            identifiers.add(child.rule.identifier)
     return identifiers
 
 
@@ -1307,15 +1369,25 @@ def _parse_group_header(content: str, line_number: int) -> RubricGroup:
     :raises ValueError: If the declaration is malformed.
     """
     payload = content[len(_GROUP_PREFIX):].strip()
-    if "|" not in payload:
-        raise ValueError(
-            f"Group on rubric line {line_number} must include "
-            "'title | aggregation'."
+    parts = [part.strip() for part in payload.split("|")]
+    if len(parts) == 2 and all(parts):
+        title, aggregation_text = parts
+        return RubricGroup(
+            "",
+            title,
+            _parse_aggregation(aggregation_text, line_number),
         )
-    title, aggregation_text = (part.strip() for part in payload.split("|", 1))
-    if not title:
-        raise ValueError(f"Group on rubric line {line_number} has no title.")
-    return RubricGroup(title, _parse_aggregation(aggregation_text, line_number))
+    if len(parts) != 3 or not all(parts):
+        raise ValueError(
+            f"Group on rubric line {line_number} must use "
+            "'id | title | aggregation'."
+        )
+    identifier, title, aggregation_text = parts
+    return RubricGroup(
+        identifier,
+        title,
+        _parse_aggregation(aggregation_text, line_number),
+    )
 
 
 def _parse_rule_header(content: str, line_number: int) -> RubricRule:

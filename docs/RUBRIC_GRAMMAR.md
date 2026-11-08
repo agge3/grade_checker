@@ -22,7 +22,10 @@ templates; changing the grading rules still requires changing the source rubric.
 - A group aggregation controls how its child deductions combine.
 - A cap is part of the aggregation, such as sum(cap=20).
 - A comment is feedback text, not another scoring level.
-- The same stable rule identifier should be reused when a rubric is updated.
+- Group and rule identifiers are local to their immediate scope. A rule's
+  absolute identifier concatenates every ancestor group ID and its own ID with
+  `.`; for example, `overall.output.missing`.
+- The same stable local identifiers should be reused when a rubric is updated.
 - Automated rule templates can expand into one visible checklist rule per
   reporter or importer finding.
 
@@ -31,7 +34,7 @@ templates; changing the grading rules still requires changing the source rubric.
 Group declarations use this form:
 
 ~~~text
-group: TITLE | AGGREGATION
+group: IDENTIFIER | TITLE | AGGREGATION
 ~~~
 
 Supported aggregations are:
@@ -48,7 +51,12 @@ child deductions, selecting the largest deductions first. A select group
 therefore represents mutually exclusive or limited-choice rules without
 requiring another scoring category.
 
-Leaf deductions use this form:
+Group IDs must be non-empty and may not contain `.`. Leaf deductions use this
+form:
+
+For compatibility with older rubrics, the former `group: TITLE | AGGREGATION`
+form remains accepted; such legacy groups contribute no identifier component.
+New rubrics should always use the three-field form above.
 
 ~~~text
 rule: IDENTIFIER | TITLE | deduction=N
@@ -130,11 +138,11 @@ no student-facing `comment_if` block is also invalid.
 ## Canonical example
 
 ~~~text
-group: Overall Program Output | sum(cap=50)
+group: overall | Overall Program Output | sum(cap=50)
   comment_if: any_child_applied
     > The overall program output incurred one or more deductions.
 
-  group: Test Cases Failed | sum
+  group: test-cases | Test Cases Failed | sum
     comment_if: any_child_applied
       > One or more required test cases failed.
 
@@ -146,11 +154,11 @@ group: Overall Program Output | sum(cap=50)
       comment_if: applied
         > Test case 2: expected {expected}; observed {actual}.
 
-  group: Output Format | sum(cap=20)
+  group: output-format | Output Format | sum(cap=20)
     comment_if: any_child_applied
       > The program output did not follow the required format.
 
-    group: Format Conflict | select(1, highest_deduction)
+    group: format-conflict | Format Conflict | select(1, highest_deduction)
       rule: OF-01 | Required component is missing | deduction=2
         comment_if: selected
           > Missing required component: {component}.
