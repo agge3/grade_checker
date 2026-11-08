@@ -415,6 +415,9 @@ comments are omitted.
 The repository includes a standalone VS Code extension under
 `rubric-language-extension/`. It highlights `rubric.txt`, `rubric.md`, and
 `.rubric` files, validates the rubric grammar, and provides completion snippets.
+It also provides hierarchical document symbols and folding ranges, so VS Code
+Sticky Scroll, Outline, breadcrumbs, and code folding understand rubric groups
+and rules.
 Invalid syntax appears as an editor diagnostic on the relevant source line.
 
 Build and install the self-contained extension:

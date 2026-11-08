@@ -8,6 +8,7 @@ import {
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { validateRubric } from "./parser";
+import { rubricFoldingRanges, rubricSymbols } from "./symbols";
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -16,6 +17,8 @@ connection.onInitialize((): InitializeResult => ({
   capabilities: {
     textDocumentSync: TextDocumentSyncKind.Full,
     completionProvider: { triggerCharacters: [":", "|", ">"] },
+    documentSymbolProvider: true,
+    foldingRangeProvider: true,
   },
   serverInfo: { name: "rubric-language-server", version: "0.1.0" },
 }));
@@ -24,6 +27,16 @@ documents.onDidOpen((event) => publishDiagnostics(event.document));
 documents.onDidChangeContent((event) => publishDiagnostics(event.document));
 documents.onDidSave((event) => publishDiagnostics(event.document));
 documents.onDidClose((event) => connection.sendDiagnostics({ uri: event.document.uri, diagnostics: [] }));
+
+connection.onDocumentSymbol(({ textDocument }) => {
+  const document = documents.get(textDocument.uri);
+  return document ? rubricSymbols(document.getText()) : [];
+});
+
+connection.onFoldingRanges(({ textDocument }) => {
+  const document = documents.get(textDocument.uri);
+  return document ? rubricFoldingRanges(document.getText()) : [];
+});
 
 connection.onCompletion(({ textDocument, position }) => {
   const source = documents.get(textDocument.uri)?.getText() ?? "";

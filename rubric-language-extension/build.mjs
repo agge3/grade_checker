@@ -5,6 +5,7 @@ await build({
     extension: "src/extension.ts",
     server: "src/server.ts",
     parser: "src/parser.ts",
+    symbols: "src/symbols.ts",
   },
   output: {
     dir: "dist",
