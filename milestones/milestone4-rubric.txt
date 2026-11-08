@@ -1,0 +1,51 @@
+group: milestone4 | Milestone 4 Automated Checks | sum(cap=50)
+  comment_if: any_child_applied
+    > Automated checks identified one or more Milestone 4 issues. Review the linked report evidence before finalizing the grade.
+
+  group: import-review | Import and submission warnings | sum(cap=5)
+    comment_if: any_child_applied
+      > The submission import or report contains a warning that requires manual review.
+
+    auto_rule: import-warning | Submission warning
+      source: importer
+      check: submission.warning
+      for: submission_warnings
+      create_rule: import-warning-{finding.key} | Submission import warning: {warning} | deduction=1
+        comment_if: applied
+          > Submission warning: {warning}
+
+  group: build | Build failure | sum(cap=10)
+    comment_if: any_child_applied
+      > The submission did not build successfully.
+
+    auto_rule: build-failure | The submission does not build
+      source: reporter
+      check: build.success
+      for: build_result
+      create_rule: build-failure-{finding.key} | Build check failed | deduction=10
+        comment_if: applied
+          > The submission did not build successfully. See the build output report for details.
+
+  group: methods | Missing configured methods | sum(cap=19)
+    comment_if: any_child_applied
+      > One or more configured BinarySearchTree methods are missing an implementation body.
+
+    auto_rule: missing-method | Missing configured method
+      source: reporter
+      check: method.exists
+      for: required_methods
+      create_rule: missing-method-{method.name} | Missing method {method.qualified_name} | deduction=1
+        comment_if: applied
+          > Missing required method implementation: {method.qualified_name}
+
+  group: documentation | Missing method documentation | sum(cap=10)
+    comment_if: any_child_applied
+      > One or more configured methods are missing adjacent documentation.
+
+    auto_rule: missing-documentation | Missing method documentation
+      source: reporter
+      check: method.documentation
+      for: required_methods
+      create_rule: missing-documentation-{method.name} | Missing documentation for {method.qualified_name} | deduction=1
+        comment_if: applied
+          > Add documentation describing the purpose and behavior of {method.qualified_name}.

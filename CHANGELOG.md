@@ -18,6 +18,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+- Added a reusable Milestone 4 automated rubric template covering import
+  warnings, build failures, missing configured methods, and missing method
+  documentation.
 - Added expandable automated rubric rules that generate per-finding checklist
   entries from reporter results, including method existence and documentation
   checks. Failed findings are checked by default, while the original result

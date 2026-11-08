@@ -372,6 +372,12 @@ and unchecking a failed line overrides only that deduction while retaining the
 original automated result and evidence. The generated comment text still comes
 from the rubric template.
 
+The repository includes a reusable Milestone 4 rubric template at
+`milestones/milestone4-rubric.txt`. Copy it into the workspace as
+`references/rubric.txt` before generating checklists. It covers importer
+warnings, build failures, missing configured methods, and missing method
+documentation using the reporter findings described in each submission report.
+
 After all graders finish, compile the comments for every student:
 
 ```bash

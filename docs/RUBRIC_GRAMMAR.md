@@ -91,6 +91,11 @@ The checkbox controls only whether the deduction applies, so unchecking a
 failed finding records a TA override without erasing the original automated
 result or its evidence.
 
+Finding metadata is also available through `{finding.id}`, `{finding.key}`,
+`{finding.source}`, `{finding.check}`, and `{finding.status}`. `{finding.key}`
+is normalized for use in a generated rule identifier, while `{finding.id}`
+retains the original identifier for display or evidence.
+
 ## Conditional comments
 
 Comments are children of the group or rule to which they belong. Groups may

@@ -287,7 +287,16 @@ def expand_automated_rubric(
     """
     def substitute(value: str, finding: AutomatedFinding) -> str:
         rendered = value
-        for key, replacement in finding["values"].items():
+        metadata = {
+            "finding.id": finding["id"],
+            "finding.key": re.sub(
+                r"[^A-Za-z0-9_-]+", "-", finding["id"]
+            ).strip("-") or "finding",
+            "finding.source": finding["source"],
+            "finding.check": finding["check"],
+            "finding.status": finding["status"],
+        }
+        for key, replacement in {**metadata, **finding["values"]}.items():
             rendered = rendered.replace("{" + key + "}", replacement)
             rendered = rendered.replace("{method." + key + "}", replacement)
         return rendered
