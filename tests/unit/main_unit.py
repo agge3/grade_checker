@@ -896,7 +896,7 @@ public:
             self.assertNotIn("METHOD BODY DOCUMENTATION", documentation_section)
 
     def test_expected_output_classifies_exact_blank_line_and_content_differences(self) -> None:
-        """Classify runtime output against the TA reference by difference type."""
+        """Classify generatedOutputFile.txt against the TA reference by difference type."""
         from core.workspace_reporter import WorkspaceReporter
 
         with tempfile.TemporaryDirectory() as directory:
@@ -911,17 +911,17 @@ public:
 
             self.assertTrue(
                 reporter._check_expected_output(
-                    "first\nsecond\n\n\n[exit status: 0]\n"
+                    "first\nsecond\n\n\n"
                 ).startswith("newline diff (")
             )
             self.assertTrue(
                 reporter._check_expected_output(
-                    "first\nsecond\n\n[exit status: 0]\n"
+                    "first\nsecond\n"
                 ).startswith("exact match (")
             )
             self.assertTrue(
                 reporter._check_expected_output(
-                    "first\nchanged\n[exit status: 0]\n"
+                    "first\nchanged\n"
                 ).startswith("manual review (1 differing line):")
             )
             (reference_root / "expected-output.txt").write_text(
@@ -929,12 +929,12 @@ public:
             )
             self.assertTrue(
                 reporter._check_expected_output(
-                    "first   second\n\n[exit status: 0]\n"
+                    "first   second\n"
                 ).startswith("case diff, whitespace diff (0 differing lines):")
             )
 
     def test_report_writes_runtime_diff_and_summary_link(self) -> None:
-        """Compare captured stdout with TA output and link the artifact."""
+        """Compare generatedOutputFile.txt with TA output and link the artifact."""
         from core.workspace_reporter import WorkspaceReporter
 
         with tempfile.TemporaryDirectory() as directory:
@@ -964,15 +964,19 @@ public:
             ), patch.object(
                 reporter,
                 "_run",
-                return_value=("pass", "first\nchanged\n[exit status: 0]\n"),
+                return_value=("pass", "stdout that is not compared\n"),
             ):
+                (workspace / "references/template").mkdir(parents=True)
+                (workspace / "references/template/generatedOutputFile.txt").write_text(
+                    "first\nchanged\n", encoding="utf-8"
+                )
                 result = reporter.report()
 
             diff_path = student_root / "runtime-output.diff"
             diff_text = diff_path.read_text(encoding="utf-8")
             self.assertIn(
                 "diff --git a/references/teacher/expected-output.txt "
-                "b/students/student/runtime-output.log",
+                "b/students/student/generatedOutputFile.txt",
                 diff_text,
             )
             self.assertIn("-second", diff_text)
@@ -980,7 +984,7 @@ public:
             self.assertEqual(result.runtime_diffs, (diff_path,))
             report_text = (student_root / "report.txt").read_text(encoding="utf-8")
             self.assertIn("Runtime Output Diff", report_text)
-            self.assertIn("different: captured student stdout", report_text)
+            self.assertIn("different: generatedOutputFile.txt", report_text)
             summary_text = (workspace / "report-summary.md").read_text(encoding="utf-8")
             self.assertIn("Runtime diff", summary_text)
             self.assertIn("students/student/runtime-output.diff", summary_text)
@@ -1009,9 +1013,10 @@ public:
             student_root.mkdir(parents=True)
 
             reporter = WorkspaceReporter(workspace)
-            diff_result = reporter._generate_runtime_diff(
-                student_root, "first\nsecond\n\n[exit status: 0]\n"
+            (student_root / "generatedOutputFile.txt").write_text(
+                "first\nsecond\n", encoding="utf-8"
             )
+            diff_result = reporter._generate_runtime_diff(student_root, "first\nsecond\n")
             diff_path = student_root / "runtime-output.diff"
             self.assertEqual(diff_path.read_text(encoding="utf-8"), "")
             self.assertEqual(diff_result.status, "identical")
@@ -1028,12 +1033,10 @@ public:
             student_root.mkdir(parents=True)
             reporter = WorkspaceReporter(workspace)
 
-            skipped = reporter._generate_runtime_diff(
-                student_root, "Runtime skipped because the build did not pass.\n"
-            )
-            self.assertEqual(skipped.status, "skipped")
+            skipped = reporter._generate_runtime_diff(student_root, None)
+            self.assertEqual(skipped.status, "missing generated output")
             self.assertIn(
-                "# Status: skipped",
+                "# Status: missing generated output",
                 skipped.artifact.read_text(encoding="utf-8"),
             )
 
@@ -1066,8 +1069,8 @@ public:
             (reference_root / "expected-output.txt").write_text(
                 "expected\n", encoding="utf-8"
             )
-            (student_root / "runtime-output.log").write_text(
-                "actual\n\n[exit status: 0]\n", encoding="utf-8"
+            (student_root / "generatedOutputFile.txt").write_text(
+                "actual\n", encoding="utf-8"
             )
             (student_root / "submission_metadata.json").write_text(
                 json.dumps({"identifier": "student"}), encoding="utf-8"

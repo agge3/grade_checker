@@ -150,7 +150,7 @@ submission report retains the legacy report sections (file headers, configured
 methods, method documentation, GTest/extra-credit status, and output-check
 status) while linking to
 the separate build and runtime logs. It also records one Git-style unified
-diff artifact beside the report comparing captured student stdout with the
+diff artifact beside the report comparing `generatedOutputFile.txt` with the
 TA-generated output reference used by the output check. Missing references,
 skipped execution, unreadable inputs, and identical output are recorded as
 explicit diff statuses without stopping other submissions. It clearly marks
@@ -169,9 +169,9 @@ existing indentation. Header comments use `(line N):` on their section label;
 each body-comment block uses the same marker on the preceding line. A
 subsection is omitted when it has no evidence.
 
-The `diff-runtime-output` command reuses the reporter's runtime comparison
-logic without rebuilding or rerunning submissions. It reads each selected
-`students/<submission>/runtime-output.log`, regenerates
+The `diff-runtime-output` command reuses the reporter's generated-file
+comparison logic without rebuilding or rerunning submissions. It reads each
+selected `students/<submission>/generatedOutputFile.txt`, regenerates
 `runtime-output.diff`, records a `diff-runtime-output` run, and archives each
 artifact. `diff-output` is a compatibility alias.
 
@@ -247,16 +247,17 @@ overlay behavior for its cohort-level similarity report while keeping grading
 scope in the primary workspace.
 
 Each generated `students/<submission>/` directory contains the student's
-`src-files/`, metadata, report, `runtime-output.diff`, logs, rubric checklist,
+`src-files/`, metadata, report, `runtime-output.diff`,
+`generatedOutputFile.txt` when produced, logs, rubric checklist,
 and optional overrides.
 
-The reporter compares extracted student stdout with the first TA-generated
+The reporter compares `generatedOutputFile.txt` with the first TA-generated
 output reference selected from `references/teacher/`, using the same reference
 selection as the existing output check. It stores the result as
 `students/<submission>/runtime-output.diff` using Git's `--no-index` unified
 annotations with workspace-relative `a/` and `b/` paths. The student-side
-annotation identifies `runtime-output.log`, while the compared content is only
-the captured stdout, excluding stderr and the exit-status footer. An identical
+annotation identifies `generatedOutputFile.txt`; `runtime-output.log` remains
+the separate execution diagnostic. An identical
 comparison is an empty artifact; skipped execution, a missing reference,
 binary content, and unreadable inputs contain an explicit diagnostic comment
 block. The per-run

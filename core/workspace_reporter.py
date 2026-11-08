@@ -53,7 +53,7 @@ class RuntimeDiffResult:
 
     status: str
     artifact: Path
-    runtime_log: Path
+    generated_output: Path
     reference_path: Path | None
     detail: str
 
@@ -189,43 +189,43 @@ class WorkspaceReporter:
         }) as run:
             for identifier in selected:
                 submission_root = students_root / identifier
-                runtime_log = submission_root / "runtime-output.log"
+                generated_output = submission_root / "generatedOutputFile.txt"
                 reference_path = self._find_expected_output_reference()
                 input_paths = [
-                    path for path in (runtime_log, reference_path)
+                    path for path in (generated_output, reference_path)
                     if path is not None and path.is_file()
                 ]
                 run.record_inputs(input_paths)
-                if not runtime_log.is_file():
-                    detail = "The submission has no captured runtime-output.log."
+                if not generated_output.is_file():
+                    detail = "The submission has no generatedOutputFile.txt."
                     artifact = submission_root / "runtime-output.diff"
                     self._write_runtime_diff_diagnostic(
-                        artifact, "missing runtime output", runtime_log,
+                        artifact, "missing generated output", generated_output,
                         reference_path, detail,
                     )
                     result = RuntimeDiffResult(
-                        "missing runtime output", artifact, runtime_log,
+                        "missing generated output", artifact, generated_output,
                         reference_path, detail,
                     )
                 else:
                     try:
-                        runtime_output = runtime_log.read_text(
+                        generated_output_text = generated_output.read_text(
                             encoding="utf-8", errors="replace"
                         )
                     except OSError as error:
-                        detail = f"Runtime output could not be read: {error}"
+                        detail = f"generatedOutputFile.txt could not be read: {error}"
                         artifact = submission_root / "runtime-output.diff"
                         self._write_runtime_diff_diagnostic(
-                            artifact, "unreadable", runtime_log,
+                            artifact, "unreadable", generated_output,
                             reference_path, detail,
                         )
                         result = RuntimeDiffResult(
-                            "unreadable", artifact, runtime_log,
+                            "unreadable", artifact, generated_output,
                             reference_path, detail,
                         )
                     else:
                         result = self._generate_runtime_diff(
-                            submission_root, runtime_output
+                            submission_root, generated_output_text
                         )
                 results.append(result)
                 run.manifest["submissions"].append(identifier)
@@ -354,6 +354,7 @@ class WorkspaceReporter:
                 run.manifest["submissions"].append(submission_root.name)
                 for filename in (
                     "report.txt", "build-output.log", "runtime-output.log",
+                    "generatedOutputFile.txt",
                     "runtime-output.diff", "submission_metadata.json",
                     "automated-findings.json",
                 ):
@@ -759,15 +760,32 @@ class WorkspaceReporter:
         update_status("running")
         runtime_status, runtime_output = self._run(build_root, executable, build_status)
         runtime_log.write_text(runtime_output, encoding="utf-8")
+        generated_output_path = submission_root / "generatedOutputFile.txt"
+        generated_output_source = next(
+            (
+                candidate for candidate in (
+                    build_root / "generatedOutputFile.txt",
+                    build_root / "build" / "generatedOutputFile.txt",
+                ) if candidate.is_file()
+            ),
+            None,
+        )
+        generated_output_path.unlink(missing_ok=True)
+        if generated_output_source is not None:
+            shutil.copy2(generated_output_source, generated_output_path)
         update_status("generating runtime diff")
-        runtime_diff = self._generate_runtime_diff(submission_root, runtime_output)
+        generated_output = (
+            generated_output_path.read_text(encoding="utf-8", errors="replace")
+            if generated_output_path.is_file() else None
+        )
+        runtime_diff = self._generate_runtime_diff(submission_root, generated_output)
         legacy_details = self._collect_legacy_details(
             build_root, metadata.get("student_files", metadata.get("files", []))
         )
         workflow_flags = self._collect_workflow_flags(
-            metadata, teacher_files, replaced_files, runtime_output
+            metadata, teacher_files, replaced_files, generated_output
         )
-        expected_output = self._check_expected_output(runtime_output)
+        expected_output = self._check_expected_output(generated_output)
         count_match = re.search(r"\((\d+) differing lines?\):", expected_output)
         different_line_count = int(count_match.group(1)) if count_match else None
         existing_findings_path = submission_root / "automated-findings.json"
@@ -830,7 +848,7 @@ class WorkspaceReporter:
             "runtime_diff": {
                 "status": runtime_diff.status,
                 "artifact": self._display_workspace_path(runtime_diff.artifact),
-                "runtime_log": self._display_workspace_path(runtime_diff.runtime_log),
+                "generated_output": self._display_workspace_path(runtime_diff.generated_output),
                 "reference": (
                     self._display_workspace_path(runtime_diff.reference_path)
                     if runtime_diff.reference_path is not None else None
@@ -945,52 +963,50 @@ class WorkspaceReporter:
         return findings
 
     def _generate_runtime_diff(
-        self, submission_root: Path, runtime_output: str
+        self, submission_root: Path, generated_output: str | None
     ) -> RuntimeDiffResult:
-        """Compare captured student stdout with the TA-generated output.
+        """Compare the student's generated output file with the TA output.
 
         :param submission_root: Normalized student directory containing the
             report artifacts.
-        :param runtime_output: Full runtime log captured by the reporter.
+        :param generated_output: Contents of ``generatedOutputFile.txt``, or
+            ``None`` when the student did not create the file.
         :return: Runtime comparison status and the generated diff artifact.
         :raises OSError: If the diff artifact or temporary comparison inputs
             cannot be written.
         """
         artifact = submission_root / "runtime-output.diff"
-        runtime_log = submission_root / "runtime-output.log"
+        generated_output_path = submission_root / "generatedOutputFile.txt"
         reference_path = self._find_expected_output_reference()
-        execution_status = self._runtime_output_status(runtime_output)
-        if execution_status is not None:
-            detail = "Student runtime output was not produced for comparison."
+        if generated_output is None:
+            detail = "Student generatedOutputFile.txt was not produced."
             self._write_runtime_diff_diagnostic(
-                artifact, execution_status, runtime_log, reference_path, detail
+                artifact, "missing generated output", generated_output_path, reference_path, detail
             )
             return RuntimeDiffResult(
-                execution_status, artifact, runtime_log, reference_path, detail
+                "missing generated output", artifact, generated_output_path, reference_path, detail
             )
         if reference_path is None:
             detail = "No TA-generated output reference was imported."
             self._write_runtime_diff_diagnostic(
-                artifact, "missing reference", runtime_log, None, detail
+                artifact, "missing reference", generated_output_path, None, detail
             )
             return RuntimeDiffResult(
-                "missing reference", artifact, runtime_log, None, detail
+                "missing reference", artifact, generated_output_path, None, detail
             )
 
         try:
             reference_bytes = reference_path.read_bytes()
-            if b"\x00" in reference_bytes or "\x00" in runtime_output:
-                detail = "Binary content is not a runtime text-output comparison."
+            if b"\x00" in reference_bytes or "\x00" in generated_output:
+                detail = "Binary content is not a generated text-output comparison."
                 self._write_runtime_diff_diagnostic(
-                    artifact, "binary", runtime_log, reference_path, detail
+                    artifact, "binary", generated_output_path, reference_path, detail
                 )
                 return RuntimeDiffResult(
-                    "binary", artifact, runtime_log, reference_path, detail
+                    "binary", artifact, generated_output_path, reference_path, detail
                 )
             expected_output = reference_bytes.decode("utf-8", errors="replace")
-            actual_output = self._normalize_line_endings(
-                self._extract_program_output(runtime_output)
-            )
+            actual_output = self._normalize_line_endings(generated_output)
             expected_output = self._normalize_line_endings(expected_output)
             with tempfile.TemporaryDirectory(
                 prefix=".runtime-diff-", dir=self.workspace
@@ -1009,28 +1025,28 @@ class WorkspaceReporter:
                         temporary_reference,
                         temporary_student,
                         reference_path,
-                        runtime_log,
+                        generated_output_path,
                     )
         except (OSError, UnicodeError) as error:
             detail = f"Runtime output comparison could not be read: {error}"
             self._write_runtime_diff_diagnostic(
-                artifact, "unreadable", runtime_log, reference_path, detail
+                artifact, "unreadable", generated_output_path, reference_path, detail
             )
             return RuntimeDiffResult(
-                "unreadable", artifact, runtime_log, reference_path, detail
+                "unreadable", artifact, generated_output_path, reference_path, detail
             )
 
         if status == "error":
             self._write_runtime_diff_diagnostic(
-                artifact, "unreadable", runtime_log, reference_path, detail
+                artifact, "unreadable", generated_output_path, reference_path, detail
             )
             return RuntimeDiffResult(
-                "unreadable", artifact, runtime_log, reference_path, detail
+                "unreadable", artifact, generated_output_path, reference_path, detail
             )
         artifact.write_text(diff_output, encoding="utf-8")
         comparison_status = "identical" if status == "identical" else "different"
         return RuntimeDiffResult(
-            comparison_status, artifact, runtime_log, reference_path, detail
+            comparison_status, artifact, generated_output_path, reference_path, detail
         )
 
     def _find_expected_output_reference(self) -> Path | None:
@@ -1105,7 +1121,7 @@ class WorkspaceReporter:
 
         :param artifact: Destination ``runtime-output.diff`` file.
         :param status: Comparison state shown to the grader.
-        :param runtime_log: Persistent runtime log expected for the submission.
+        :param runtime_log: Generated output file expected for the submission.
         :param reference_path: Imported TA output path, if one was found.
         :param detail: Human-readable reason for the unavailable comparison.
         """
@@ -1113,7 +1129,7 @@ class WorkspaceReporter:
         artifact.write_text(
             "# Git diff unavailable\n"
             f"# Status: {status}\n"
-            f"# Student runtime log: {runtime_log}\n"
+            f"# Student generated output: {runtime_log}\n"
             f"# TA-generated output: {reference_label}\n"
             f"# Details: {detail}\n",
             encoding="utf-8",
@@ -1177,14 +1193,15 @@ class WorkspaceReporter:
         metadata: dict[str, object],
         teacher_files: list[str],
         replaced_files: list[str],
-        runtime_output: str,
+        generated_output: str | None,
     ) -> dict[str, object]:
         """Collect workflow-required provenance and review flags.
 
         :param metadata: Submission metadata loaded from disk.
         :param teacher_files: Template files copied into the build workspace.
         :param replaced_files: Template files overlaid by student files.
-        :param runtime_output: Captured student program output.
+        :param generated_output: Contents of the student's generated output
+            file, or ``None`` when it was not created.
         :return: Serializable workflow flags for the human-readable report.
         """
         original_filename = str(metadata.get("original_filename", ""))
@@ -1213,7 +1230,7 @@ class WorkspaceReporter:
         mismatches = self._configuration_mismatches(metadata, teacher_files)
         if mismatches:
             flags["Configuration mismatches"] = mismatches
-        expected_output = self._check_expected_output(runtime_output)
+        expected_output = self._check_expected_output(generated_output)
         if not expected_output.startswith("exact match "):
             flags["Expected output"] = expected_output
         if self.code_analyzer_path is None:
@@ -1239,20 +1256,20 @@ class WorkspaceReporter:
             mismatches.append("No teacher template files were imported.")
         return mismatches
 
-    def _check_expected_output(self, runtime_output: str) -> str:
-        """Compare runtime output with an imported expected-output reference.
+    def _check_expected_output(self, generated_output: str | None) -> str:
+        """Compare generatedOutputFile.txt with the expected-output reference.
 
-        :param runtime_output: Captured output from the student executable.
+        :param generated_output: Contents of the student's generated output
+            file, or ``None`` when the file was not created.
         :return: Comparison status and evidence for the report.
         """
-        if runtime_output.startswith("Runtime skipped"):
-            return "skipped: runtime did not execute."
+        if generated_output is None:
+            return "not available: generatedOutputFile.txt was not created."
         reference_path = self._find_expected_output_reference()
         if reference_path is None:
             return "not available: no expected-output reference was imported."
         expected = reference_path.read_text(encoding="utf-8", errors="replace")
-        actual_output = self._extract_program_output(runtime_output)
-        actual = self._normalize_line_endings(actual_output)
+        actual = self._normalize_line_endings(generated_output)
         reference = self._normalize_line_endings(expected)
         actual_lines = self._remove_empty_lines(actual.split("\n"))
         reference_lines = self._remove_empty_lines(reference.split("\n"))
@@ -2234,8 +2251,8 @@ class WorkspaceReporter:
         assert isinstance(runtime_diff, RuntimeDiffResult)
         lines.extend([
             "", "Runtime Output Diff", "--------------------",
-            f"{runtime_diff.status}: captured student stdout versus TA-generated output",
-            f"  Student runtime log: {WorkspaceReporter._display_report_path(workspace_root, runtime_diff.runtime_log)}",
+            f"{runtime_diff.status}: generatedOutputFile.txt versus TA-generated output",
+            f"  Generated output: {WorkspaceReporter._display_report_path(workspace_root, runtime_diff.generated_output)}",
             f"  TA-generated output: {WorkspaceReporter._display_report_path(workspace_root, runtime_diff.reference_path) if runtime_diff.reference_path is not None else 'not found'}",
             f"  Diff artifact: {WorkspaceReporter._display_report_path(workspace_root, runtime_diff.artifact)}",
             f"  Details: {runtime_diff.detail}",

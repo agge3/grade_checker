@@ -280,19 +280,22 @@ command also writes a submission-only snapshot under
 `runs/<timestamp>-report/summary.md`;
 `report-state.json` keeps the latest known row for every submission.
 
-For each submission, reporting compares the student's captured runtime stdout
-with the first imported TA-generated output reference under
+For each submission, reporting runs the executable, then compares the
+student-generated `build/generatedOutputFile.txt` with the first imported
+TA-generated output reference under
 `references/teacher/` (the existing reference-selection rule looks for output
 filenames ending in `.txt`, `.log`, or `.out`). It writes a Git-style unified
 diff as `students/<submission>/runtime-output.diff`, beside the complete
-`runtime-output.log`. The per-submission report records the comparison status,
+`runtime-output.log` execution diagnostic. The generated file is preserved as
+`students/<submission>/generatedOutputFile.txt`. The per-submission report records the comparison status,
 and both Markdown summaries link directly to the diff artifact. Identical
 output produces an empty `.diff`; skipped execution, missing references, and
 binary or unreadable comparison inputs receive explicit diagnostic content
 instead of stopping the whole report. Source files are not used for this
 comparison.
 
-To regenerate only the runtime diff artifacts from existing logs, without
+To regenerate only the runtime diff artifacts from existing generated output
+files, without
 building or rerunning submissions, use:
 
 ```bash
@@ -436,7 +439,7 @@ Each `students/<submission>/` directory contains `src-files/`, metadata,
 reports, a `runtime-output.diff` artifact, logs, a rubric checklist, and
 optional overrides for that student.
 
-The reporter compares captured student stdout with the first TA-provided
+The reporter compares `generatedOutputFile.txt` with the first TA-provided
 output reference in `references/teacher/`. The summary records whether it is
 an `exact match`, differs only by empty lines, or requires `manual review`.
 It also reports the number of differing substantive lines; empty-line-only

@@ -454,8 +454,9 @@ in the report. The report should remain quick to scan for manual spreadsheet
 grading while retaining enough evidence for unusual cases.
 
 Each `students/<identifier>/` directory contains the current `report.txt`,
-`runtime-output.diff`, `build-output.log`, `runtime-output.log`, and
-`rubric-checklist.md`. The runtime diff compares captured student stdout with
+`runtime-output.diff`, `generatedOutputFile.txt` when produced,
+`build-output.log`, `runtime-output.log`, and `rubric-checklist.md`. The runtime
+diff compares `generatedOutputFile.txt` with
 the first TA-generated output reference under `references/teacher/` using
 Git-style unified annotations. Source files are not used for this diff. Binary
 content, skipped execution, missing references, and unreadable inputs receive

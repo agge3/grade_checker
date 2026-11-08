@@ -137,6 +137,10 @@ maintainer must not move these entries into a numbered release or change
 
 ### Fixed
 
+- Runtime-output comparisons now use each student's generated
+  `generatedOutputFile.txt` instead of captured executable stdout; stdout is
+  retained separately as an execution diagnostic.
+
 - Fixed structured student imports dropping class and sequence UML files placed
   directly beside the project source files.
 - Fixed structured student imports dropping configured source and optional files
