@@ -18,6 +18,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+- Restored rubric-language completion templates for automated `auto_rule`
+  declarations and their `source`, `check`, and `for` metadata keywords.
+
 - Added a CMake filename prompt and `--cmake-file` option to student imports;
   the selected project file is copied and tracked as a required submission file.
 

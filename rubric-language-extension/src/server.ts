@@ -4,6 +4,7 @@ import {
   TextDocuments,
   TextDocumentSyncKind,
   CompletionItemKind,
+  InsertTextFormat,
   InitializeResult,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -44,16 +45,29 @@ connection.onCompletion(({ textDocument, position }) => {
   if (line.startsWith("group:") && line.includes("|")) {
     return [
       { label: "sum", kind: CompletionItemKind.Value, detail: "Add every child deduction." },
-      { label: "sum(cap=N)", kind: CompletionItemKind.Snippet, insertText: "sum(cap=${1:20})", detail: "Cap child deductions." },
-      { label: "select(N, highest_deduction)", kind: CompletionItemKind.Snippet, insertText: "select(${1:1}, highest_deduction)", detail: "Select the largest N deductions." },
+      { label: "sum(cap=N)", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "sum(cap=${1:20})", detail: "Cap child deductions." },
+      { label: "select(N, highest_deduction)", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "select(${1:1}, highest_deduction)", detail: "Select the largest N deductions." },
     ];
   }
   if (line.startsWith("comment_if:")) return ["applied", "selected", "any_child_applied"].map((label) => ({ label, kind: CompletionItemKind.Keyword }));
-  if (line.startsWith(">")) return [{ label: "student-facing comment", kind: CompletionItemKind.Snippet, insertText: "${1:Explain the issue to the student.}" }];
+  if (line.startsWith("source:")) return [
+    { label: "reporter", kind: CompletionItemKind.Value, detail: "Use findings produced by the workspace reporter." },
+    { label: "importer", kind: CompletionItemKind.Value, detail: "Use findings produced during submission import." },
+  ];
+  if (line.startsWith("check:")) return [
+    { label: "build.success", kind: CompletionItemKind.Value },
+    { label: "method.exists", kind: CompletionItemKind.Value },
+    { label: "method.documentation", kind: CompletionItemKind.Value },
+  ];
+  if (line.startsWith("for:")) return [
+    { label: "required_methods", kind: CompletionItemKind.Value, detail: "Expand once for each configured method finding." },
+  ];
+  if (line.startsWith(">")) return [{ label: "student-facing comment", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "${1:Explain the issue to the student.}" }];
   return [
-    { label: "group", kind: CompletionItemKind.Snippet, insertText: "group: ${1:group-id} | ${2:Group title} | ${3:sum}" },
-    { label: "rule", kind: CompletionItemKind.Snippet, insertText: "rule: ${1:R-01} | ${2:Issue title} | deduction=${3:1}" },
-    { label: "comment_if", kind: CompletionItemKind.Snippet, insertText: "comment_if: ${1|applied,selected,any_child_applied|}" },
+    { label: "group", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "group: ${1:group-id} | ${2:Group title} | ${3:sum}" },
+    { label: "rule", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "rule: ${1:R-01} | ${2:Issue title} | deduction=${3:1}" },
+    { label: "auto_rule", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "auto_rule: ${1:MISSING-METHOD} | ${2:A method is missing}\n  source: ${3:reporter}\n  check: ${4:method.exists}\n  for: ${5:required_methods}\n  create_rule: ${6:MISSING-METHOD-\\{method.key\\}} | ${7:Missing \\{method.signature\\}} | deduction=${8:1}\n    comment_if: applied\n      > ${9:Missing \\{method.qualified_name\\}}", detail: "Create an automated rule template with metadata and a generated rule." },
+    { label: "comment_if", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "comment_if: ${1|applied,selected,any_child_applied|}" },
   ];
 });
 

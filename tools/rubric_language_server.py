@@ -241,6 +241,39 @@ def _completion_items(
             ),
         ]
 
+    if stripped.startswith("source:"):
+        return [
+            _completion_item(
+                "reporter",
+                "reporter",
+                "Use findings produced by the workspace reporter.",
+                kind=_COMPLETION_KIND_VALUE,
+            ),
+            _completion_item(
+                "importer",
+                "importer",
+                "Use findings produced during submission import.",
+                kind=_COMPLETION_KIND_VALUE,
+            ),
+        ]
+
+    if stripped.startswith("check:"):
+        return [
+            _completion_item("build.success", "build.success", "Match build findings.", kind=_COMPLETION_KIND_VALUE),
+            _completion_item("method.exists", "method.exists", "Match method-existence findings.", kind=_COMPLETION_KIND_VALUE),
+            _completion_item("method.documentation", "method.documentation", "Match documentation findings.", kind=_COMPLETION_KIND_VALUE),
+        ]
+
+    if stripped.startswith("for:"):
+        return [
+            _completion_item(
+                "required_methods",
+                "required_methods",
+                "Expand once for each configured method finding.",
+                kind=_COMPLETION_KIND_VALUE,
+            ),
+        ]
+
     if stripped.startswith(">"):
         return [
             _completion_item(
@@ -271,6 +304,13 @@ def _completion_items(
             "rule",
             "rule: ${1:R-01} | ${2:Issue title} | deduction=${3:1}\n  comment_if: applied\n    > ${4:Student-facing explanation.}",
             "Create a leaf deduction rule with its required comment.",
+            kind=_COMPLETION_KIND_SNIPPET,
+            snippet=True,
+        ),
+        _completion_item(
+            "auto_rule",
+            "auto_rule: ${1:MISSING-METHOD} | ${2:A method is missing}\n  source: ${3:reporter}\n  check: ${4:method.exists}\n  for: ${5:required_methods}\n  create_rule: ${6:MISSING-METHOD-\\{method.key\\}} | ${7:Missing \\{method.signature\\}} | deduction=${8:1}\n    comment_if: applied\n      > ${9:Missing \\{method.qualified_name\\}}",
+            "Create an automated rule template with metadata and a generated rule.",
             kind=_COMPLETION_KIND_SNIPPET,
             snippet=True,
         ),

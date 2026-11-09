@@ -72,7 +72,7 @@ class RubricLanguageServerTests(unittest.TestCase):
         completions = _completion_items("", 0, 0)
         labels = {item["label"] for item in completions}
 
-        self.assertEqual(labels, {"group", "rule", "comment_if"})
+        self.assertEqual(labels, {"group", "rule", "auto_rule", "comment_if"})
         comment_completion = next(
             item for item in completions if item["label"] == "comment_if"
         )
@@ -95,6 +95,25 @@ class RubricLanguageServerTests(unittest.TestCase):
         labels = {item["label"] for item in completions}
 
         self.assertEqual(labels, {"applied", "selected", "any_child_applied"})
+
+    def test_structural_completion_offers_automated_rule_template(self) -> None:
+        """Offer the complete automated-rule keyword template at the root."""
+        completions = _completion_items("", 0, 0)
+
+        auto_rule = next(item for item in completions if item["label"] == "auto_rule")
+        self.assertIn("source:", auto_rule["insertText"])
+        self.assertIn("create_rule:", auto_rule["insertText"])
+
+    def test_automated_metadata_completion_offers_supported_keywords(self) -> None:
+        """Offer known automated-rule metadata values after their keywords."""
+        check_labels = {
+            item["label"] for item in _completion_items("  check: ", 0, 9)
+        }
+
+        self.assertEqual(
+            check_labels,
+            {"build.success", "method.exists", "method.documentation"},
+        )
 
     def test_lsp_protocol_publishes_diagnostics(self) -> None:
         """Handle initialize, document open, and shutdown over stdio framing."""
