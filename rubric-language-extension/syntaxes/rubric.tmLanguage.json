@@ -6,6 +6,10 @@
     { "include": "#student-comment" },
     { "include": "#group" },
     { "include": "#rule" },
+    { "include": "#auto-rule" },
+    { "include": "#auto-metadata" },
+    { "include": "#create-rule" },
+    { "include": "#placeholder" },
     { "include": "#comment-if" },
     { "include": "#numbers" }
   ],
@@ -31,14 +35,30 @@
       }
     },
     "group": {
-      "match": "^([ \\t]*)(group)(:)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(sum(?:\\(cap=[0-9]+(?:\\.[0-9]+)?\\))?|select\\([1-9][0-9]*(?:,[ \\t]*highest_deduction)?\\))[ \\t]*$",
-      "captures": {
-        "2": { "name": "keyword.control.group.rubric" },
-        "3": { "name": "punctuation.separator.rubric" },
-        "5": { "name": "entity.name.section.rubric" },
-        "7": { "name": "punctuation.separator.rubric" },
-        "9": { "name": "support.function.aggregation.rubric" }
-      }
+      "patterns": [
+        {
+          "match": "^([ \\t]*)(group)(:)([ \\t]*)([A-Za-z0-9_.-]+)([ \\t]*)(\\|)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(sum(?:\\(cap=[0-9]+(?:\\.[0-9]+)?\\))?|select\\([1-9][0-9]*(?:,[ \\t]*highest_deduction)?\\))[ \\t]*$",
+          "captures": {
+            "2": { "name": "keyword.control.group.rubric" },
+            "3": { "name": "punctuation.separator.rubric" },
+            "5": { "name": "entity.name.tag.group-id.rubric" },
+            "7": { "name": "punctuation.separator.rubric" },
+            "9": { "name": "entity.name.section.rubric" },
+            "11": { "name": "punctuation.separator.rubric" },
+            "13": { "name": "support.function.aggregation.rubric" }
+          }
+        },
+        {
+          "match": "^([ \\t]*)(group)(:)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(sum(?:\\(cap=[0-9]+(?:\\.[0-9]+)?\\))?|select\\([1-9][0-9]*(?:,[ \\t]*highest_deduction)?\\))[ \\t]*$",
+          "captures": {
+            "2": { "name": "keyword.control.group.rubric" },
+            "3": { "name": "punctuation.separator.rubric" },
+            "5": { "name": "entity.name.section.rubric" },
+            "7": { "name": "punctuation.separator.rubric" },
+            "9": { "name": "support.function.aggregation.rubric" }
+          }
+        }
+      ]
     },
     "rule": {
       "match": "^([ \\t]*)(rule)(:)([ \\t]*)([A-Za-z0-9_.-]+)([ \\t]*)(\\|)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(deduction=)([0-9]+(?:\\.[0-9]+)?)[ \\t]*$",
@@ -52,6 +72,41 @@
         "13": { "name": "keyword.operator.deduction.rubric" },
         "14": { "name": "constant.numeric.deduction.rubric" }
       }
+    },
+    "auto-rule": {
+      "match": "^([ \\t]*)(auto_rule)(:)([ \\t]*)([A-Za-z0-9_.-]+)([ \\t]*)(\\|)([ \\t]*)([^|]+?)[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.auto-rule.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "entity.name.function.auto-rule.rubric" },
+        "7": { "name": "punctuation.separator.rubric" },
+        "9": { "name": "string.unquoted.title.rubric" }
+      }
+    },
+    "auto-metadata": {
+      "match": "^([ \\t]*)(source|check|for)(:)([ \\t]*)([A-Za-z0-9_.-]+)[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.auto-metadata.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "support.constant.auto-value.rubric" }
+      }
+    },
+    "create-rule": {
+      "match": "^([ \\t]*)(create_rule)(:)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(deduction=)([0-9]+(?:\\.[0-9]+)?)[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.create-rule.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "entity.name.function.generated-rule.rubric" },
+        "7": { "name": "punctuation.separator.rubric" },
+        "9": { "name": "string.unquoted.title.rubric" },
+        "11": { "name": "punctuation.separator.rubric" },
+        "13": { "name": "keyword.operator.deduction.rubric" },
+        "14": { "name": "constant.numeric.deduction.rubric" }
+      }
+    },
+    "placeholder": {
+      "match": "\\{[A-Za-z_][A-Za-z0-9_.]*\\}",
+      "name": "variable.parameter.placeholder.rubric"
     },
     "comment-if": {
       "match": "^([ \\t]*)(comment_if)(:)([ \\t]*)(applied|selected|any_child_applied)[ \\t]*$",
