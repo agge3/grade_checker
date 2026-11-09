@@ -38,6 +38,10 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Interactive comment compilation now prompts before including incomplete
+  checklists; non-interactive compilation remains strict unless
+  `--allow-incomplete` is supplied.
+
 - Rubric checklist generation now offers explicit notes-file creation and
   importer-style cancel, override, or create-only-missing handling for
   existing checklists and requested `notes.txt` files.

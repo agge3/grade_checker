@@ -46,6 +46,7 @@ from core.report_index import (
 )
 from core.rubric import (
     AutomatedFinding,
+    CompletedRubricChecklist,
     parse_completed_checklist,
     render_compiled_comments,
     render_rubric_checklist,
@@ -1291,6 +1292,36 @@ def _select_create_notes_interactively() -> bool:
     raise ValueError("Notes-file selection must be yes or no.")
 
 
+def _confirm_incomplete_checklists_interactively(
+    identifiers: Sequence[str],
+) -> bool:
+    """Ask whether incomplete checklists should be included in compilation.
+
+    :param identifiers: Submission identifiers whose checklists are incomplete.
+    :return: ``True`` when compilation should continue with those checklists.
+    :raises ValueError: If the interactive choice is cancelled or invalid.
+    """
+    print(_colorize("Incomplete rubric checklists were found:", "yellow"))
+    for identifier in identifiers:
+        print(f"  {_colorize(identifier, 'cyan')}")
+    prompt = "Compile comments with incomplete checklists?"
+    try:
+        import questionary
+    except ImportError:
+        questionary = None
+    if questionary is not None and sys.stdin.isatty() and sys.stdout.isatty():
+        selected = questionary.confirm(prompt, default=False).ask()
+        if selected is None:
+            raise ValueError("Incomplete-checklist selection was cancelled.")
+        return bool(selected)
+    selection = input(f"{prompt} [y/N]: ").strip().lower()
+    if not selection or selection in {"n", "no"}:
+        return False
+    if selection in {"y", "yes"}:
+        return True
+    raise ValueError("Incomplete-checklist selection must be yes or no.")
+
+
 def _print_rubric_file_conflicts(
     workspace: Path,
     conflicts: Mapping[str, Sequence[Path]],
@@ -1568,6 +1599,31 @@ def generate_comments(arguments: Sequence[str]) -> int:
     names = load_submission_names(workspace)
     compiled_sections: list[list[str]] = []
     checklist_paths: list[Path] = []
+    checklists: list[CompletedRubricChecklist] = []
+    incomplete_identifiers: list[str] = []
+    for identifier in selected:
+        checklist_path = workspace / "students" / identifier / "rubric-checklist.md"
+        if not checklist_path.is_file():
+            raise FileNotFoundError(
+                f"Rubric checklist for '{identifier}' was not found at '{checklist_path}'."
+            )
+        checklist = parse_completed_checklist(
+            checklist_path.read_text(encoding="utf-8")
+        )
+        checklist_paths.append(checklist_path)
+        checklists.append(checklist)
+        if not checklist.complete:
+            incomplete_identifiers.append(identifier)
+    if incomplete_identifiers and not args.allow_incomplete:
+        if interactive:
+            args.allow_incomplete = _confirm_incomplete_checklists_interactively(
+                incomplete_identifiers
+            )
+        if not args.allow_incomplete:
+            raise ValueError(
+                "Incomplete rubric checklists were found; finish them or use "
+                "--allow-incomplete."
+            )
     with record_run(workspace, "generate-comments", {
         "rubric": str(rubric_path),
         "output": str(output_path),
@@ -1576,13 +1632,7 @@ def generate_comments(arguments: Sequence[str]) -> int:
         "selected_submissions": selected,
     }) as run:
         input_paths = [rubric_path]
-        for identifier in selected:
-            checklist_path = workspace / "students" / identifier / "rubric-checklist.md"
-            if not checklist_path.is_file():
-                raise FileNotFoundError(
-                    f"Rubric checklist for '{identifier}' was not found at '{checklist_path}'."
-                )
-            checklist_paths.append(checklist_path)
+        for checklist_path in checklist_paths:
             input_paths.append(checklist_path)
             notes_path = checklist_path.parent / "notes.txt"
             if notes_path.is_file():
@@ -1591,10 +1641,9 @@ def generate_comments(arguments: Sequence[str]) -> int:
             if findings_path.is_file():
                 input_paths.append(findings_path)
         run.record_inputs(input_paths)
-        for identifier, checklist_path in zip(selected, checklist_paths):
-            checklist = parse_completed_checklist(
-                checklist_path.read_text(encoding="utf-8")
-            )
+        for identifier, checklist_path, checklist in zip(
+            selected, checklist_paths, checklists
+        ):
             if checklist.rubric_digest != expected_digest and not args.allow_stale_rubric:
                 raise ValueError(
                     f"Checklist '{checklist_path}' was generated from a different rubric; "

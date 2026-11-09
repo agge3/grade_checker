@@ -402,6 +402,9 @@ python3 main.py generate-comments \
 This creates `comments.md` at the workspace root. Compilation rejects
 unfinished checklists or checklists generated from a changed rubric unless the
 corresponding `--allow-incomplete` or `--allow-stale-rubric` option is supplied.
+When run interactively, compilation lists unfinished checklists and asks
+whether to include them; declining leaves compilation incomplete and does not
+write the aggregate comments file.
 The compiled comments are grouped by the rubric's top-level sections. Group
 comments are indented blockquotes without deductions; rule comments and
 rule-specific additional comments use `> (-N)` before the comment text. Sections

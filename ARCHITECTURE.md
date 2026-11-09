@@ -312,10 +312,12 @@ leaf rules. Group aggregation expressions such as `sum(cap=20)` and
 the source into one editable `students/<submission>/rubric-checklist.md` and
 `notes.txt` per submission. Checklists contain only rule-selection checkboxes
 and links directly to the source rubric; grader text is kept in `notes.txt`
-instead of the checklist. `generate-comments` evaluates all
-completed checklists and notes files and writes the aggregate `comments.md`,
-grouping comments by each root section and reporting effective versus pre-cap
-deductions in section headings.
+instead of the checklist. `generate-comments` evaluates selected checklists
+and notes files and writes the aggregate `comments.md`, grouping comments by
+each root section and reporting effective versus pre-cap deductions in section
+headings. Interactive compilation identifies incomplete checklists and asks
+whether to include them; non-interactive compilation requires the explicit
+`--allow-incomplete` option.
 
 Rubrics may also declare expandable `auto_rule` templates. `WorkspaceReporter`
 writes normalized per-submission results to

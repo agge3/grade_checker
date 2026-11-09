@@ -222,8 +222,11 @@ python3 main.py generate-comments \
 ```
 
 The command requires every selected checklist to be marked complete and to
-match the current rubric. Use `--allow-incomplete` or `--allow-stale-rubric`
-only when intentionally reviewing an exception. The aggregate output is
+match the current rubric. In interactive mode, the command lists incomplete
+checklists and asks whether to include them; non-interactive runs require
+`--allow-incomplete` for that exception. Use `--allow-stale-rubric` only when
+intentionally reviewing a checklist generated from an older rubric. The
+aggregate output is
 `comments.md` at the workspace root, while the per-submission checklists and
 `notes.txt` files remain the sources of manual grading decisions and comments.
 Compiled comments are grouped by the rubric root's immediate child groups.

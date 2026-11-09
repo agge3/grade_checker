@@ -567,6 +567,18 @@ class RubricCommandTests(unittest.TestCase):
         self.assertTrue(main._select_create_notes_interactively())
         input_mock.assert_called_once_with("Create notes.txt files? [y/N]: ")
 
+    @patch("builtins.input", return_value="y")
+    def test_interactive_comments_selection_can_include_incomplete_checklists(
+        self, input_mock
+    ) -> None:
+        """Allow interactive comment compilation to include unfinished work."""
+        self.assertTrue(
+            main._confirm_incomplete_checklists_interactively(["student01"])
+        )
+        input_mock.assert_called_once_with(
+            "Compile comments with incomplete checklists? [y/N]: "
+        )
+
     def test_generate_checklists_and_comments(self) -> None:
         """Create an editable checklist and compile its completed comments."""
         with tempfile.TemporaryDirectory() as directory:
