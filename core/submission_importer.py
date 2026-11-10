@@ -1212,6 +1212,8 @@ class SubmissionImporter:
                 if not expected_name:
                     continue
                 expected = Path(expected_name).name
+                if Path(filename).suffix.casefold() != Path(expected).suffix.casefold():
+                    continue
                 filename_stem = Path(filename).stem
                 expected_stem = Path(expected).stem
                 suffix_pattern = (

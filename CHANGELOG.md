@@ -86,6 +86,8 @@ maintainer must not move these entries into a numbered release or change
 
 ### Fixed
 
+- Fixed student-import filename normalization treating files with different
+  extensions, such as `.h` and `.cpp`, as duplicate submissions.
 - Restored TextMate syntax highlighting for three-field groups and expandable
   automated rubric declarations (`auto_rule`, metadata fields, and
   `create_rule`); added extension regression coverage for supported rubric
