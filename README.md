@@ -145,13 +145,12 @@ python3 main.py import student-submissions multiple-canvas-submissions \
   --workspace grading-workspaces/milestone2 \
   --student-canvas-submissions student-canvas-submissions.zip \
   --required-file milestone2.cpp \
-  --cmake-file CMakeLists.txt \
   --submission student_123
 ```
 
-Interactive imports ask for the submitted CMake project filename and default
-to `CMakeLists.txt`. The selected file is accepted and copied with the other
-student source files; it is treated as required for the imported submission.
+The student importer does not implicitly require or prompt for `CMakeLists.txt`.
+The teacher import requires `CMakeLists.txt` in the selected template, while
+student `required_files` continue to describe only files students must submit.
 
 Repeat `--submission` to import several selected submissions. If the option is
 omitted in an interactive terminal, the importer first asks whether all
@@ -170,7 +169,6 @@ python3 main.py import student-submissions multiple-canvas-submissions \
   --workspace grading-workspaces/milestone2 \
   --student-canvas-submissions student-canvas-submissions.zip \
   --required-file milestone2.cpp \
-  --cmake-file CMakeLists.txt \
   --existing new
 ```
 
@@ -190,6 +188,20 @@ milestone configuration's `submission` section:
   "optional_files": ["README.md"]
 }
 ```
+
+The milestone's top-level `files` list and the imported teacher template
+identify instructor-provided files. The teacher template must contain
+`CMakeLists.txt`; that file is required for the teacher import, not from each
+student. When a student submits one of those files, the importer leaves it out of the
+normalized student workspace and emits one grouped warning listing all such
+files. Other ignored files whose names contain `test` or `extra` as
+separator-delimited, case-insensitive tokens are grouped into one potential
+extra-credit warning. All remaining ignored files retain individual warnings
+so the TA can review them selectively. For example, `extra_tests.cpp` matches,
+while `contest.cpp`, `extraordinary.cpp`, and `test2.cpp` do not. The lists are
+stored as `ignored_instructor_files` and `potential_extra_credit_files` in
+`submission_metadata.json`; importer checklist findings expose the same lists
+as the `ignored_instructor_files` and `potential_extra_credit_files` variables.
 
 Milestone 2 supports three submission formats. Direct Canvas files are
 imported with a no-ZIP warning; a ZIP with files at its archive root is
@@ -379,7 +391,10 @@ results to `students/<submission>/automated-findings.json`; checklist generation
 expands one rubric template into a compact checklist entry for each matching
 finding. Each rule entry shows its ID, title, and deduction on the first line;
 the containing group's aggregation remains on the group line. The automated result and evidence appear on a nested metadata line;
-other finding variables are intentionally omitted from the checklist. Every
+other finding variables are intentionally omitted from the checklist unless a
+rubric title or comment explicitly references them. Importer warning findings
+provide `ignored_instructor_files` and `potential_extra_credit_files` as
+comma-separated display values. Every
 result is visible, failed deductions are checked
 automatically, and unchecking a failed line overrides only that deduction while
 retaining the original automated result and evidence. The generated comment

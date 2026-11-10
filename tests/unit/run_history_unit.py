@@ -356,6 +356,7 @@ class RunHistoryTests(unittest.TestCase):
             create_workspace(workspace)
             template = BytesIO()
             with ZipFile(template, "w") as archive:
+                archive.writestr("CMakeLists.txt", "project(student)")
                 archive.writestr("main.cpp", "int main() {}")
             archive_path = workspace / "raw/teacher.zip"
             with ZipFile(archive_path, "w") as archive:

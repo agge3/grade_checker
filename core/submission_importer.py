@@ -40,6 +40,8 @@ class Submission:
     files: tuple[str, ...]
     warnings: tuple[str, ...] = ()
     recovered_from_archive: bool = False
+    ignored_instructor_files: tuple[str, ...] = ()
+    potential_extra_credit_files: tuple[str, ...] = ()
 
 
 @dataclass
@@ -51,6 +53,95 @@ class ImportResult:
     raw_archive: Path | None = None
     summary: Path | None = None
     skipped_submissions: list[str] = field(default_factory=list)
+
+
+_EXTRA_CREDIT_TOKEN_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:test|extra)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class _IgnoredFileTracker:
+    """Collect classified ignored files and their review warnings."""
+
+    instructor_filenames: frozenset[str]
+    ignored_instructor_files: list[str] = field(default_factory=list)
+    potential_extra_credit_files: list[str] = field(default_factory=list)
+    individual_warnings: list[str] = field(default_factory=list)
+
+    def record(
+        self,
+        filename: str,
+        individual_warning: str,
+        normalized_filename: str | None = None,
+    ) -> None:
+        """Classify one rejected file and retain its appropriate review data.
+
+        :param filename: Original archive filename used for display and evidence.
+        :param individual_warning: Warning to preserve when the file does not
+            match either grouped category.
+        :param normalized_filename: Optional configured filename produced by
+            importer normalization, used when Canvas adds a numeric suffix.
+        :return: None.
+        """
+        candidates = {
+            PurePosixPath(filename).name.casefold(),
+            PurePosixPath(normalized_filename).name.casefold()
+            if normalized_filename else "",
+        }
+        if candidates & self.instructor_filenames:
+            self._append_unique(self.ignored_instructor_files, filename)
+            return
+        if _EXTRA_CREDIT_TOKEN_PATTERN.search(PurePosixPath(filename).name):
+            self._append_unique(self.potential_extra_credit_files, filename)
+            return
+        self.individual_warnings.append(individual_warning)
+
+    def warning_messages(self) -> list[str]:
+        """Return deterministic grouped and individual warnings for ignored files.
+
+        :return: Warnings describing all files recorded by :meth:`record`.
+        """
+        self.ignored_instructor_files = self._sorted(
+            self.ignored_instructor_files
+        )
+        self.potential_extra_credit_files = self._sorted(
+            self.potential_extra_credit_files
+        )
+        messages: list[str] = []
+        if self.ignored_instructor_files:
+            messages.append(
+                "Instructor-provided files were submitted and ignored: "
+                + ", ".join(self.ignored_instructor_files)
+            )
+        if self.potential_extra_credit_files:
+            messages.append(
+                "Potential extra-credit files were submitted and ignored: "
+                + ", ".join(self.potential_extra_credit_files)
+            )
+        messages.extend(self.individual_warnings)
+        return messages
+
+    @staticmethod
+    def _append_unique(values: list[str], value: str) -> None:
+        """Append a filename unless an equivalent spelling was already stored.
+
+        :param values: Mutable filename collection to update.
+        :param value: Filename to add when it is not already represented.
+        :return: None.
+        """
+        if value.casefold() not in {item.casefold() for item in values}:
+            values.append(value)
+
+    @staticmethod
+    def _sorted(values: Iterable[str]) -> list[str]:
+        """Sort filenames deterministically without changing their display spelling.
+
+        :param values: Filenames requiring stable output ordering.
+        :return: Case-insensitively sorted filenames.
+        """
+        return sorted(values, key=str.casefold)
 
 
 class ImportSummaryRow(TypedDict):
@@ -75,6 +166,9 @@ class SubmissionImporter:
         to import; when omitted, every discovered submission is imported.
     :param existing_policy: Action to take when a submission workspace already
         exists: cancel, replace it, or skip it.
+    :param instructor_filenames: Additional instructor filenames to group when
+        students submit them; extracted files under ``references/template`` are
+        discovered automatically.
     """
 
     def __init__(
@@ -87,11 +181,28 @@ class SubmissionImporter:
         structured_submissions: bool = False,
         selected_submissions: Iterable[str] | None = None,
         existing_policy: ExistingImportPolicy = "cancel",
+        instructor_filenames: Iterable[str] = (),
     ) -> None:
         self.archive_path = Path(archive_path)
         self.output_root = Path(output_root)
         self.required_filename = required_filename
         self.optional_filenames = frozenset(optional_filenames)
+        template_root = self.output_root / "references" / "template"
+        template_filenames = (
+            tuple(
+                path.relative_to(template_root).as_posix()
+                for path in sorted(template_root.rglob("*"))
+                if path.is_file()
+            )
+            if template_root.is_dir()
+            else ()
+        )
+        self.instructor_filenames = tuple(
+            dict.fromkeys((*instructor_filenames, *template_filenames))
+        )
+        self._instructor_basenames = frozenset(
+            Path(name).name.casefold() for name in self.instructor_filenames
+        )
         self.required_filenames = tuple(
             required_filenames or ((required_filename,) if required_filename else ())
         )
@@ -199,6 +310,7 @@ class SubmissionImporter:
             "required_filename": self.required_filename,
             "required_files": list(self.required_filenames),
             "optional_files": sorted(self.optional_filenames),
+            "instructor_files": list(self.instructor_filenames),
             "structured_submissions": self.structured_submissions,
             "selected_submissions": sorted(self.selected_submissions),
             "existing_policy": self.existing_policy,
@@ -334,7 +446,15 @@ class SubmissionImporter:
                 "source": "importer",
                 "check": "submission.warning",
                 "status": "fail",
-                "values": {"warning": warning},
+                "values": {
+                    "warning": warning,
+                    "ignored_instructor_files": ", ".join(
+                        submission.ignored_instructor_files
+                    ),
+                    "potential_extra_credit_files": ", ".join(
+                        submission.potential_extra_credit_files
+                    ),
+                },
                 "evidence": ["submission_metadata.json"],
             }
             for index, warning in enumerate(submission.warnings, start=1)
@@ -777,6 +897,7 @@ class SubmissionImporter:
         source_root = workspace / "src-files"
         source_root.mkdir()
         warnings: list[str] = []
+        ignored_files = _IgnoredFileTracker(self._instructor_basenames)
         if identifier != preferred_name:
             warnings.append(
                 f"internal name '{preferred_name}' collided; assigned '{identifier}'"
@@ -786,7 +907,7 @@ class SubmissionImporter:
 
         if len(members) == 1 and members[0].lower().endswith(".zip"):
             recovered, copied, archive_warnings = self._recover_zip(
-                archive, members[0], source_root
+                archive, members[0], source_root, ignored_files
             )
             warnings.extend(archive_warnings)
         else:
@@ -799,7 +920,11 @@ class SubmissionImporter:
                     *(Path(name).name for name in self.optional_filenames),
                 }
                 if normalized_name not in allowed_names:
-                    warnings.append(f"extra file '{member_name}' was ignored")
+                    ignored_files.record(
+                        member_name,
+                        f"extra file '{member_name}' was ignored",
+                        normalized_name,
+                    )
                     continue
                 target = source_root / normalized_name
                 with archive.open(member) as source, target.open("wb") as destination:
@@ -807,6 +932,7 @@ class SubmissionImporter:
                 copied.append(target.name)
             if len(members) > 1 and not copied:
                 warnings.append("multiple files were submitted but none matched the configured files")
+        warnings.extend(ignored_files.warning_messages())
 
         metadata = {
             "identifier": identifier,
@@ -819,12 +945,16 @@ class SubmissionImporter:
             "required_files": [self.required_filename]
             if self.required_filename
             else [],
+            "ignored_instructor_files": ignored_files.ignored_instructor_files,
+            "potential_extra_credit_files": ignored_files.potential_extra_credit_files,
             "warnings": warnings,
         }
         with (workspace / "submission_metadata.json").open("w", encoding="utf-8") as file:
             json.dump(metadata, file, indent=2)
         return Submission(identifier, source_name, str(self.archive_path), workspace,
-                          tuple(copied), tuple(warnings), recovered)
+                          tuple(copied), tuple(warnings), recovered,
+                          tuple(ignored_files.ignored_instructor_files),
+                          tuple(ignored_files.potential_extra_credit_files))
 
     @staticmethod
     def _archive_existing_workspace(
@@ -873,6 +1003,7 @@ class SubmissionImporter:
             "student submitted multiple files directly to the Canvas root; no ZIP was provided"
         ]
         copied: list[str] = []
+        ignored_files = _IgnoredFileTracker(self._instructor_basenames)
         uml_metadata: dict[str, object] = {
             "status": "missing_uml_files",
             "directory": None,
@@ -880,6 +1011,8 @@ class SubmissionImporter:
             "sequence_files": [],
             "files": [],
         }
+        ignored_instructor_files: list[str] = []
+        potential_extra_credit_files: list[str] = []
         allowed = {
             Path(name).name for name in (*self.required_filenames, *self.optional_filenames)
         }
@@ -893,7 +1026,11 @@ class SubmissionImporter:
                 continue
             normalized_name = self._normalized_filename(filename)
             if normalized_name not in allowed:
-                warnings.append(f"additional Canvas-root file '{filename}' was ignored")
+                ignored_files.record(
+                    filename,
+                    f"additional Canvas-root file '{filename}' was ignored",
+                    normalized_name,
+                )
                 continue
             target = source_root / normalized_name
             if target.exists():
@@ -912,12 +1049,17 @@ class SubmissionImporter:
                 uml_metadata["status"] = "complete"
             elif class_files or sequence_files:
                 uml_metadata["status"] = "missing_class_or_sequence"
+        warnings.extend(ignored_files.warning_messages())
         self._write_structured_metadata(
             workspace, identifier, source_name, members, copied, warnings,
             uml_metadata, self.required_filenames,
+            ignored_files.ignored_instructor_files,
+            ignored_files.potential_extra_credit_files,
         )
         return Submission(identifier, source_name, str(self.archive_path), workspace,
-                          tuple(copied), tuple(warnings), False)
+                          tuple(copied), tuple(warnings), False,
+                          tuple(ignored_files.ignored_instructor_files),
+                          tuple(ignored_files.potential_extra_credit_files))
 
     def _import_structured_group(
         self,
@@ -1022,6 +1164,7 @@ class SubmissionImporter:
                     if PurePosixPath(name).parts[:1] == (project_dir,)
                     and len(PurePosixPath(name).parts) == 2
                 ]
+                ignored_files = _IgnoredFileTracker(self._instructor_basenames)
                 allowed = {
                     Path(name).name
                     for name in (*self.required_filenames, *self.optional_filenames)
@@ -1032,7 +1175,11 @@ class SubmissionImporter:
                     lowered = filename.lower()
                     if normalized_name not in allowed:
                         if "class" not in lowered and "sequence" not in lowered:
-                            warnings.append(f"additional root file '{filename}' was ignored")
+                            ignored_files.record(
+                                filename,
+                                f"additional root file '{filename}' was ignored",
+                                normalized_name,
+                            )
                         continue
                     target = source_root / normalized_name
                     if target.exists():
@@ -1102,14 +1249,22 @@ class SubmissionImporter:
                         uml_metadata["status"] = "missing_class"
                     if not sequence_files:
                         uml_metadata["status"] = "missing_sequence" if class_files else "missing_class_and_sequence"
+                warnings.extend(ignored_files.warning_messages())
+                ignored_instructor_files = ignored_files.ignored_instructor_files
+                potential_extra_credit_files = ignored_files.potential_extra_credit_files
         except BadZipFile:
             warnings.append("submitted ZIP is malformed")
+            ignored_instructor_files = []
+            potential_extra_credit_files = []
         self._write_structured_metadata(
             workspace, identifier, source_name, members, copied, warnings, uml_metadata
-            , self.required_filenames
+            , self.required_filenames, ignored_instructor_files,
+            potential_extra_credit_files
         )
         return Submission(identifier, source_name, str(self.archive_path), workspace,
-                          tuple(copied), tuple(warnings), False)
+                          tuple(copied), tuple(warnings), False,
+                          tuple(ignored_instructor_files),
+                          tuple(potential_extra_credit_files))
 
     def _copy_uml_files(
         self,
@@ -1167,6 +1322,8 @@ class SubmissionImporter:
         warnings: list[str],
         uml_metadata: dict[str, object],
         required_files: Iterable[str],
+        ignored_instructor_files: Iterable[str] = (),
+        potential_extra_credit_files: Iterable[str] = (),
     ) -> dict[str, object]:
         """Write metadata for a structured submission import.
 
@@ -1177,6 +1334,10 @@ class SubmissionImporter:
         :param copied: Copied source filenames.
         :param warnings: Import warnings requiring review.
         :param uml_metadata: UML discovery and classification metadata.
+        :param ignored_instructor_files: Instructor files submitted but not
+            copied into the student workspace.
+        :param potential_extra_credit_files: Ignored filenames whose tokens
+            suggest possible extra-credit material.
         :return: Metadata written to disk.
         """
         metadata = {
@@ -1186,6 +1347,8 @@ class SubmissionImporter:
             "files": copied,
             "student_files": copied,
             "required_files": [],
+            "ignored_instructor_files": list(ignored_instructor_files),
+            "potential_extra_credit_files": list(potential_extra_credit_files),
             "warnings": warnings,
             "uml": uml_metadata,
         }
@@ -1207,6 +1370,7 @@ class SubmissionImporter:
                 *self.required_filenames,
                 self.required_filename,
                 *self.optional_filenames,
+                *self.instructor_filenames,
             ]
             for expected_name in expected_names:
                 if not expected_name:
@@ -1223,12 +1387,19 @@ class SubmissionImporter:
                     return expected
         return filename
 
-    def _recover_zip(self, archive: ZipFile, member: str, workspace: Path) -> tuple[bool, list[str], list[str]]:
+    def _recover_zip(
+        self,
+        archive: ZipFile,
+        member: str,
+        workspace: Path,
+        ignored_files: _IgnoredFileTracker,
+    ) -> tuple[bool, list[str], list[str]]:
         """Recover root-level milestone files from a submitted ZIP.
 
         :param archive: Open bulk ZIP containing the submitted ZIP.
         :param member: Member name of the submitted ZIP.
         :param workspace: Destination ``src-files`` directory.
+        :param ignored_files: Tracker receiving files rejected from the ZIP.
         :return: Recovery flag, copied names, and review warnings.
         """
         copied: list[str] = []
@@ -1280,7 +1451,11 @@ class SubmissionImporter:
                             shutil.copyfileobj(source, destination)
                         copied.append(normalized_name)
                     elif normalized_name != required_name:
-                        warnings.append(f"extra file '{info.filename}' was ignored")
+                        ignored_files.record(
+                            info.filename,
+                            f"extra file '{info.filename}' was ignored",
+                            normalized_name,
+                        )
                 if any(len(PurePosixPath(info.filename).parts) > 1 for info in submitted.infolist()):
                     warnings.append("nested files in the submitted ZIP require manual review")
                 return True, copied, warnings
@@ -1316,6 +1491,7 @@ def import_submissions(
     required_filename: str | None = None,
     optional_filenames: Iterable[str] = ("README.md",),
     existing_policy: ExistingImportPolicy = "cancel",
+    instructor_filenames: Iterable[str] = (),
 ) -> ImportResult:
     """Import student-canvas-submissions using a one-call convenience interface.
 
@@ -1325,6 +1501,9 @@ def import_submissions(
     :param optional_filenames: Files allowed alongside the required file.
     :param existing_policy: Action for existing submissions: cancel, override,
         or add only new submissions.
+    :param instructor_filenames: Additional instructor filenames to group when
+        students submit them; extracted template files are discovered
+        automatically.
     :return: Imported submissions and warnings.
     """
     return SubmissionImporter(
@@ -1333,4 +1512,5 @@ def import_submissions(
         required_filename,
         optional_filenames,
         existing_policy=existing_policy,
+        instructor_filenames=instructor_filenames,
     ).import_submissions()

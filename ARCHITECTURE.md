@@ -89,9 +89,18 @@ provenance plus manual-review warnings in metadata at its root. Structured
 submission rules are optional milestone configuration under
 `submission.required_files` and `submission.optional_files`; the legacy
 `files` setting remains reserved for instructor/template files. The importer
-also asks for the submitted CMake project filename in interactive mode (default
-`CMakeLists.txt`) and includes it among the required student files. The same
-choice is available to scripted imports through `--cmake-file`.
+does not add `CMakeLists.txt` to student required files implicitly. Teacher
+import validates that the selected template contains `CMakeLists.txt`, and
+student import treats extracted template files as instructor-owned files while
+keeping student `required_files` separate.
+Rejected files matching the configured top-level `files` list are grouped into
+one instructor-file warning. Other rejected files with separator-delimited,
+case-insensitive `test` or `extra` tokens are grouped into one potential
+extra-credit warning; all remaining rejected files retain individual warnings.
+The normalized metadata stores both file lists, and importer automated findings
+expose them as `ignored_instructor_files` and `potential_extra_credit_files`
+display variables for checklist templates. Accepted required and optional files
+take precedence over both classifications.
 also updates the workspace-level cumulative `import-summary.md` and
 `import-state.json` with the latest per-submission import statuses and
 manual-review warnings. `warning` status values in the summary table link to the
@@ -404,7 +413,8 @@ loader maps their contents to the typed `ConfigData` structure:
 - `extra_credit` controls optional shell-script checks.
 - `fetch` controls whether the repository destination is cleared first.
 - `files` lists instructor-provided files, which `Build.copy_fhs()` can add to
-  a submission.
+  a submission. During student import, rejected matches are grouped into an
+  instructor-file warning and recorded in submission metadata.
 
 ## File and build layout
 

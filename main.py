@@ -338,7 +338,10 @@ def _import_submissions_parser(
     parser.add_argument(
         "--cmake-file",
         dest="cmake_file",
-        help="CMake project filename submitted by each student (defaults to CMakeLists.txt)",
+        help=(
+            "Legacy CMake filename hint; does not make the file required. "
+            "Required files come from the milestone configuration or --required-file."
+        ),
     )
     parser.add_argument(
         "--optional-file",
@@ -407,7 +410,7 @@ def _print_import_command(
     submissions: list[str] | None = None,
     command_path: Sequence[str] = ("import-student-canvas-submissions",),
     existing_policy: str | None = None,
-    cmake_file: str = "CMakeLists.txt",
+    cmake_file: str | None = None,
 ) -> None:
     """Print a shell command equivalent to the completed import prompts.
 
@@ -415,7 +418,8 @@ def _print_import_command(
     :param student_canvas_submissions: Student-canvas-submissions ZIP path.
     :param required_files: Required student filenames accepted during import.
     :param optional_files: Optional filenames accepted during import.
-    :param cmake_file: CMake project filename accepted during import.
+    :param cmake_file: Optional legacy CMake filename argument to preserve in
+        the equivalent command; it does not add a required file.
     :param submissions: Optional source names or identifiers selected for import.
     :param command_path: CLI tokens identifying the import workflow.
     :param existing_policy: Explicit action selected for existing submissions.
@@ -1861,6 +1865,7 @@ def import_submissions(
         )
     workspace_metadata = json.loads(workspace_config.read_text(encoding="utf-8"))
     configured_submission: dict[str, object] = {}
+    configured_instructor_files: list[str] = []
     configuration_path = workspace_metadata.get("milestone_configuration")
     if isinstance(configuration_path, str) and configuration_path:
         milestone_config = config.load_config(
@@ -1870,6 +1875,11 @@ def import_submissions(
         submission_value = milestone_config.get("submission", {})
         if isinstance(submission_value, dict):
             configured_submission = submission_value
+        instructor_value = milestone_config.get("files", [])
+        if isinstance(instructor_value, list):
+            configured_instructor_files = [
+                str(item) for item in instructor_value if isinstance(item, str)
+            ]
     if args.student_canvas_submissions:
         submissions_value = args.student_canvas_submissions
     elif questionary is None or not sys.stdin.isatty() or not sys.stdout.isatty():
@@ -1903,23 +1913,9 @@ def import_submissions(
             raise ValueError("Required filename prompt was cancelled.")
         required_file = _clean_entered_value(required_file)
         required_files = [required_file]
-    cmake_file = args.cmake_file
-    if cmake_file is None and sys.stdin.isatty() and sys.stdout.isatty():
-        interactive = True
-        if questionary is None:
-            cmake_file = _clean_entered_value(
-                input("CMake project filename [CMakeLists.txt]: ")
-            )
-        else:
-            cmake_file = questionary.text(
-                "CMake project filename:", default="CMakeLists.txt"
-            ).ask()
-            if cmake_file is None:
-                raise ValueError("CMake filename prompt was cancelled.")
-            cmake_file = _clean_entered_value(cmake_file)
-    cmake_file = _clean_entered_value(cmake_file or "CMakeLists.txt")
-    if cmake_file and cmake_file not in required_files:
-        required_files = [*required_files, cmake_file]
+    cmake_file = (
+        _clean_entered_value(args.cmake_file) if args.cmake_file else None
+    )
     optional_files = args.optional_files
     configured_optional = configured_submission.get("optional_files", [])
     if optional_files is None and isinstance(configured_optional, list):
@@ -1947,6 +1943,7 @@ def import_submissions(
         optional_filenames=optional_files,
         required_filenames=required_files,
         structured_submissions=structured_submissions,
+        instructor_filenames=configured_instructor_files,
     )
     selected_submissions = args.submissions
     if selected_submissions is None and sys.stdin.isatty() and sys.stdout.isatty():
@@ -1973,6 +1970,7 @@ def import_submissions(
         structured_submissions=structured_submissions,
         selected_submissions=selected_submissions,
         existing_policy=existing_policy or "cancel",
+        instructor_filenames=configured_instructor_files,
     )
     conflicts = importer.existing_conflicts()
     raw_archive = importer.raw_archive_path()
@@ -2009,7 +2007,7 @@ def import_submissions(
         _print_import_command(
             workspace_value,
             submissions_value,
-            [item for item in required_files if item != cmake_file],
+            required_files,
             optional_files,
             selected_submissions,
             command_path,

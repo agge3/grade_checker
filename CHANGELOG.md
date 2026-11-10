@@ -21,8 +21,7 @@ maintainer must not move these entries into a numbered release or change
 - Restored rubric-language completion templates for automated `auto_rule`
   declarations and their `source`, `check`, and `for` metadata keywords.
 
-- Added a CMake filename prompt and `--cmake-file` option to student imports;
-  the selected project file is copied and tracked as a required submission file.
+- Added the legacy `--cmake-file` compatibility option to student imports.
 
 - Added hierarchical rubric document symbols and folding ranges to the VS Code
   language server, enabling Sticky Scroll, Outline, breadcrumbs, and folding
@@ -40,6 +39,15 @@ maintainer must not move these entries into a numbered release or change
   and evidence remain visible when a TA overrides the deduction.
 
 ### Changed
+
+- Student imports no longer implicitly require or prompt students for
+  `CMakeLists.txt`; teacher imports now require it in the selected template and
+  classify extracted template files as instructor-owned student-import inputs.
+
+- Student submission imports now group ignored instructor-provided files and
+  potential extra-credit files into separate warnings, retain individual
+  warnings for other ignored files, and expose the grouped filename lists to
+  importer checklist findings.
 
 - Interactive comment compilation now prompts before including incomplete
   checklists; non-interactive compilation remains strict unless

@@ -217,6 +217,27 @@ class TeacherImportTests(unittest.TestCase):
             self.assertTrue((workspace / "references/template/CMakeLists.txt").is_file())
             self.assertTrue((workspace / "references/teacher/solution.cpp").is_file())
 
+    def test_import_teacher_zip_requires_cmake_in_template(self) -> None:
+        """Reject a teacher template that cannot provide the build project file."""
+        from zipfile import ZipFile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            teacher_zip = root / "teacher.zip"
+            template_bytes = root / "template.zip"
+            with ZipFile(template_bytes, "w") as template:
+                template.writestr("README.md", "template")
+            with ZipFile(teacher_zip, "w") as teacher:
+                teacher.write(template_bytes, "student-template.zip")
+
+            with self.assertRaisesRegex(ValueError, "CMakeLists.txt"):
+                TeacherImporter(
+                    teacher_zip, workspace, "student-template.zip"
+                ).import_teacher_archive()
+
     @patch("main.import_teacher_zip", return_value=0)
     def test_main_dispatches_teacher_import(self, import_teacher_zip) -> None:
         """Ensure the teacher import command reaches its command handler."""
@@ -301,6 +322,43 @@ class ConsolidatedImportCommandTests(unittest.TestCase):
         self.assertEqual(parsed.existing_policy, "new")
         self.assertEqual(parsed.cmake_file, "BuildLists.txt")
 
+    def test_student_import_treats_teacher_template_cmake_as_instructor_file(self) -> None:
+        """Keep teacher CMake support separate from student required files."""
+        from zipfile import ZipFile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace"
+            (workspace / "references/template").mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            (workspace / "references/template/CMakeLists.txt").write_text(
+                "project(template)", encoding="utf-8"
+            )
+            archive_path = root / "submissions.zip"
+            with ZipFile(archive_path, "w") as archive:
+                archive.writestr("alice_101_submission.cpp", "student")
+                archive.writestr("alice_101_CMakeLists.txt", "student copy")
+
+            with redirect_stdout(StringIO()):
+                status = main.import_submissions([
+                    "--workspace", str(workspace),
+                    "--student-canvas-submissions", str(archive_path),
+                    "--required-file", "submission.cpp",
+                    "--optional-file", "README.md",
+                ])
+
+            self.assertEqual(status, 0)
+            metadata = json.loads(
+                (workspace / "students/alice_101/submission_metadata.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(metadata["student_files"], ["submission.cpp"])
+            self.assertEqual(
+                metadata["ignored_instructor_files"],
+                ["alice_101_CMakeLists.txt"],
+            )
+
     @patch("main.sys.stdin.isatty", return_value=False)
     @patch("main.sys.stdout.isatty", return_value=False)
     @patch("builtins.input", return_value="3")
@@ -348,7 +406,7 @@ class ConsolidatedImportCommandTests(unittest.TestCase):
             "student-submissions multiple-canvas-submissions --workspace "
             "'workspace with spaces' --student-canvas-submissions "
             "'bulk submissions.zip' --required-file submission.cpp "
-            "--cmake-file CMakeLists.txt --optional-file README.md "
+            "--optional-file README.md "
             "--submission student_123",
         )
 

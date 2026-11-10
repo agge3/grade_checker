@@ -228,6 +228,16 @@ The application should explicitly handle:
   normalized build unless an assignment-specific criterion explicitly uses
   them.
 
+Ignored-file warnings are classified in this order: accepted required or
+optional files are copied; rejected instructor-provided files are grouped into
+one warning; rejected filenames containing separator-delimited, case-insensitive
+`test` or `extra` tokens are grouped into one potential extra-credit warning;
+all other rejected files retain individual warnings. The importer records the
+two grouped filename lists in `submission_metadata.json` and exposes them to
+importer checklist findings as `ignored_instructor_files` and
+`potential_extra_credit_files` display values. Token matching does not treat
+`contest.cpp`, `extraordinary.cpp`, or `test2.cpp` as matches.
+
 The application should preserve the original archive, record the source name
 and original filename for each submission, and assign a stable internal
 submission identifier. It should not assign a student identity.
@@ -239,6 +249,9 @@ build submissions. Every file in that template is copied into every
 submission's normalized workspace and marked as a grader-provided file. Any
 file whose name ends with `.grader-ignore` is excluded from copying. This rule
 applies to ignored files wherever they occur in the template archive.
+The selected template must contain `CMakeLists.txt` for the teacher import to
+succeed. That build file is instructor-provided; its presence in the teacher
+template does not make it a required student submission file.
 
 The teacher ZIP itself, the grading spreadsheet, the solution source files,
 and the expected-output log are not copied into student build workspaces unless

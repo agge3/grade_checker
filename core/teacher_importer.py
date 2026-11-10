@@ -116,6 +116,14 @@ class TeacherImporter:
                     template_data = io.BytesIO(source.read())
                 try:
                     with ZipFile(template_data) as template_archive:
+                        template_entries = self._safe_entries(template_archive)
+                        if not any(
+                            PurePosixPath(member).name.casefold() == "cmakelists.txt"
+                            for member in template_entries
+                        ):
+                            raise ValueError(
+                                "The selected teacher template must contain CMakeLists.txt."
+                            )
                         template_files = self._extract_template(
                             template_archive, template_root
                         )

@@ -95,6 +95,9 @@ Finding metadata is also available through `{finding.id}`, `{finding.key}`,
 `{finding.source}`, `{finding.check}`, and `{finding.status}`. `{finding.key}`
 is normalized for use in a generated rule identifier, while `{finding.id}`
 retains the original identifier for display or evidence.
+Importer warning findings also provide the comma-separated values
+`{ignored_instructor_files}` and `{potential_extra_credit_files}` when those
+lists were detected during submission import.
 
 ## Conditional comments
 
