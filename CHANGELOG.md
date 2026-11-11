@@ -102,6 +102,8 @@ maintainer must not move these entries into a numbered release or change
 
 ### Fixed
 
+- Zero-deduction rubric comments no longer render a misleading `(-0)` prefix.
+
 - Fixed student-import filename normalization treating files with different
   extensions, such as `.h` and `.cpp`, as duplicate submissions.
 - Restored TextMate syntax highlighting for three-field groups and expandable

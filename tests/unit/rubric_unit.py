@@ -240,6 +240,29 @@ group: Root | sum
         self.assertIn("## Output (total: -2)", below_cap_compiled)
         self.assertNotIn("## Output (capped:", below_cap_compiled)
 
+    def test_compiled_comments_omit_zero_deduction_prefixes(self) -> None:
+        """Render zero-deduction comments without a misleading ``(-0)`` prefix."""
+        rubric_text = """\
+group: Root | sum
+  rule: R-00 | Informational note | deduction=0
+    comment_if: applied
+      > This note does not deduct points.
+"""
+        checklist_text = render_rubric_checklist(
+            rubric_text, "rubric.md"
+        ).replace("[ ] [**R-00**]", "[x] [**R-00**]")
+
+        compiled = render_compiled_comments(
+            rubric_text,
+            parse_completed_checklist(checklist_text),
+            "Ada Lovelace",
+            "checklist.md",
+            "rubric.md",
+        )
+
+        self.assertIn("> This note does not deduct points.", compiled)
+        self.assertNotIn("(-0)", compiled)
+
     def test_select_evaluation_retains_only_selected_rule_comments(self) -> None:
         """Use the highest selected deduction when mutually exclusive rules overlap."""
         rubric = parse_rubric(RUBRIC_TEXT)

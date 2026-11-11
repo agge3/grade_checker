@@ -432,8 +432,9 @@ migrates the workspace to the summary-and-individual-comments layout.
 
 Each individual comments file remains grouped by the rubric's top-level
 sections. Group comments are indented blockquotes without deductions; rule
-comments and rule-specific additional comments use `> (-N)` before the comment
-text. Sections whose cap actually reduces the deduction use
+comments and rule-specific additional comments with positive deductions use
+`> (-N)` before the comment text; zero-deduction comments omit that prefix.
+Sections whose cap actually reduces the deduction use
 `(capped: -N, total: -M)` to show both the effective capped deduction and the
 pre-cap total; other sections use `(total: -N)`. Sections with no active
 comments or rule-specific additional comments are omitted.

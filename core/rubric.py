@@ -774,7 +774,7 @@ def _append_compiled_comment(
     indentation = "  " * comment.depth
     deduction = (
         ""
-        if comment.deduction is None
+        if comment.deduction is None or comment.deduction == 0
         else f"(-{_format_number(comment.deduction)}) "
     )
     for index, line in enumerate(comment.lines):
