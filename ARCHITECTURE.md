@@ -322,11 +322,16 @@ the source into one editable `students/<submission>/rubric-checklist.md` and
 `notes.txt` per submission. Checklists contain only rule-selection checkboxes
 and links directly to the source rubric; grader text is kept in `notes.txt`
 instead of the checklist. `generate-comments` evaluates selected checklists
-and notes files and writes the aggregate `comments.md`, grouping comments by
-each root section and reporting effective versus pre-cap deductions in section
-headings. Interactive compilation identifies incomplete checklists and asks
-whether to include them; non-interactive compilation requires the explicit
-`--allow-incomplete` option.
+and notes files, writes one `students/<submission>/comments.md` per
+submission, and maintains the cumulative `comments-summary.md` and
+`comments-state.json`. The summary keeps the latest row for every submission,
+reports the effective deduction after caps, links to individual comments, and
+links to historical generation runs. Each run archives its individual comments
+under its run directory. Interactive compilation identifies incomplete
+checklists and asks whether to include them; non-interactive compilation
+requires the explicit `--allow-incomplete` option. An older workspace-level
+`comments.md` is archived as a legacy artifact during the first new generation
+run.
 
 Rubrics may also declare expandable `auto_rule` templates. `WorkspaceReporter`
 writes normalized per-submission results to

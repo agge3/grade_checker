@@ -29,7 +29,13 @@ from core.submission_importer import (
 )
 from core.teacher_importer import TeacherImportResult, TeacherImporter
 from core.workspace_reporter import WorkspaceReportResult, WorkspaceReporter
-from core.run_history import record_run
+from core.run_history import RunRecord, record_run
+from core.comments_summary import (
+    CommentSummaryRow,
+    load_comment_summary_state,
+    merge_comment_summary_rows,
+    write_comment_summary,
+)
 from core.submission_names import (
     SUBMISSION_NAMES_FILENAME,
     display_submission_name,
@@ -47,7 +53,10 @@ from core.report_index import (
 from core.rubric import (
     AutomatedFinding,
     CompletedRubricChecklist,
+    expand_automated_rubric,
+    evaluate_rubric,
     parse_completed_checklist,
+    parse_rubric,
     render_compiled_comments,
     render_rubric_checklist,
 )
@@ -1011,11 +1020,7 @@ def _comments_parser() -> argparse.ArgumentParser:
     """
     parser = _rubric_parser(
         "generate-comments",
-        "Compile completed rubric checklists into one Markdown comments file.",
-    )
-    parser.add_argument(
-        "--output",
-        help="Compiled comments path; defaults to <workspace>/comments.md",
+        "Generate per-student comments and a cumulative Markdown summary.",
     )
     parser.add_argument(
         "--allow-incomplete",
@@ -1168,6 +1173,22 @@ def _rubric_digest(text: str) -> str:
     :return: Lowercase SHA-256 digest of the exact source text.
     """
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _comments_run_time(run: RunRecord) -> str:
+    """Format a comment-generation run's recorded start time for Markdown.
+
+    :param run: Active run record containing an ISO-8601 ``started_at`` value.
+    :return: Local timestamp with the recorded timezone name.
+    :raises ValueError: If the run does not expose a valid start timestamp.
+    """
+    started_at = run.manifest.get("started_at")
+    if not isinstance(started_at, str):
+        raise ValueError("Comment-generation run has no valid start timestamp.")
+    from datetime import datetime
+
+    local_now = datetime.fromisoformat(started_at)
+    return f"{local_now.strftime('%Y-%m-%d %H:%M:%S')} ({local_now.tzname() or 'local'})"
 
 
 def _load_automated_findings(student_root: Path) -> list[AutomatedFinding]:
@@ -1533,7 +1554,6 @@ def _print_comments_command(
     workspace: str,
     rubric: Path,
     submissions: Sequence[str] | None,
-    output: str | None,
     allow_incomplete: bool,
     allow_stale_rubric: bool,
 ) -> None:
@@ -1542,7 +1562,6 @@ def _print_comments_command(
     :param workspace: Workspace selected during interactive execution.
     :param rubric: Authoritative rubric path selected during execution.
     :param submissions: Explicit submissions selected, or ``None`` for all.
-    :param output: Optional output path selected by the user.
     :param allow_incomplete: Whether incomplete checklists are permitted.
     :param allow_stale_rubric: Whether stale rubric digests are permitted.
     """
@@ -1551,7 +1570,6 @@ def _print_comments_command(
         "--workspace", workspace, "--rubric", str(rubric),
     ]
     _append_repeated_options(command, "--submission", submissions or ())
-    _append_option(command, "--output", output)
     if allow_incomplete:
         command.append("--allow-incomplete")
     if allow_stale_rubric:
@@ -1559,23 +1577,11 @@ def _print_comments_command(
     _print_equivalent_command(command)
 
 
-def _student_comment_section(compiled: str) -> list[str]:
-    """Nest a single compiled student comment document in an aggregate file.
-
-    :param compiled: Markdown rendered for one student's checklist.
-    :return: Markdown lines with the document title changed to a subsection.
-    """
-    lines = compiled.rstrip().splitlines()
-    if lines and lines[0].startswith("# "):
-        lines[0] = "## " + lines[0][2:]
-    return lines
-
-
 def generate_comments(arguments: Sequence[str]) -> int:
-    """Compile completed per-submission checklists into one comments document.
+    """Generate individual student comments and a cumulative summary table.
 
     :param arguments: Arguments following ``generate-comments``.
-    :return: Zero after the aggregate comments file is written.
+    :return: Zero after the individual comments and summary are written.
     :raises FileNotFoundError: If the workspace, rubric, or checklist is absent.
     :raises ValueError: If a checklist is incomplete, stale, or malformed.
     """
@@ -1592,16 +1598,10 @@ def generate_comments(arguments: Sequence[str]) -> int:
     rubric_text = rubric_path.read_text(encoding="utf-8")
     expected_digest = _rubric_digest(rubric_text)
     selected = _resolve_selected_submissions(workspace, args.submission, interactive)
-    output_path = (
-        Path(args.output).expanduser()
-        if args.output
-        else workspace / "comments.md"
-    )
-    if args.output and not output_path.is_absolute():
-        output_path = workspace / output_path
-    output_path = output_path.absolute()
+    summary_path = workspace / "comments-summary.md"
+    legacy_comments_path = workspace / "comments.md"
+    state_path = workspace / "comments-state.json"
     names = load_submission_names(workspace)
-    compiled_sections: list[list[str]] = []
     checklist_paths: list[Path] = []
     checklists: list[CompletedRubricChecklist] = []
     incomplete_identifiers: list[str] = []
@@ -1630,7 +1630,7 @@ def generate_comments(arguments: Sequence[str]) -> int:
             )
     with record_run(workspace, "generate-comments", {
         "rubric": str(rubric_path),
-        "output": str(output_path),
+        "summary": str(summary_path),
         "allow_incomplete": args.allow_incomplete,
         "allow_stale_rubric": args.allow_stale_rubric,
         "selected_submissions": selected,
@@ -1644,7 +1644,10 @@ def generate_comments(arguments: Sequence[str]) -> int:
             findings_path = checklist_path.parent / "automated-findings.json"
             if findings_path.is_file():
                 input_paths.append(findings_path)
+        if legacy_comments_path.is_file():
+            input_paths.append(legacy_comments_path)
         run.record_inputs(input_paths)
+        current_rows: list[CommentSummaryRow] = []
         for identifier, checklist_path, checklist in zip(
             selected, checklist_paths, checklists
         ):
@@ -1658,43 +1661,94 @@ def generate_comments(arguments: Sequence[str]) -> int:
                     f"Checklist '{checklist_path}' is not marked complete; "
                     "finish it or use --allow-incomplete."
                 )
-            checklist_link = os.path.relpath(
-                checklist_path, output_path.parent
-            ).replace(os.sep, "/")
             notes_path = checklist_path.parent / "notes.txt"
             notes_text = (
                 notes_path.read_text(encoding="utf-8").strip()
                 if notes_path.is_file()
                 else None
             )
-            rubric_link = os.path.relpath(rubric_path, output_path.parent).replace(os.sep, "/")
-            compiled_sections.append(_student_comment_section(render_compiled_comments(
+            comments_path = workspace / "students" / identifier / "comments.md"
+            rubric_link = os.path.relpath(
+                rubric_path, comments_path.parent
+            ).replace(os.sep, "/")
+            checklist_link = os.path.relpath(
+                checklist_path, comments_path.parent
+            ).replace(os.sep, "/")
+            automated_findings = _load_automated_findings(checklist_path.parent)
+            rubric = parse_rubric(rubric_text)
+            if automated_findings:
+                rubric = expand_automated_rubric(rubric, automated_findings)
+            evaluation = evaluate_rubric(
+                rubric, set(checklist.applied_rule_ids)
+            )
+            compiled = render_compiled_comments(
                 rubric_text,
                 checklist,
                 display_submission_name(identifier, names),
                 checklist_link,
                 rubric_link,
                 notes_text,
-                _load_automated_findings(checklist_path.parent),
-            )))
-        rubric_link = os.path.relpath(rubric_path, output_path.parent).replace(os.sep, "/")
-        lines = [
-            "# Compiled Rubric Comments", "",
-            f"Rubric: [{rubric_link}]({rubric_link})  ",
-            "",
-        ]
-        for section in compiled_sections:
-            lines.extend(["---", "", *section, ""])
-        _write_generated_file(output_path, "\n".join(lines).rstrip() + "\n")
+                automated_findings,
+            )
+            _write_generated_file(comments_path, compiled)
+            run.archive(comments_path, f"students/{identifier}/comments.md")
+            current_rows.append({
+                "submission": identifier,
+                "display_name": display_submission_name(identifier, names),
+                "total_deduction": evaluation.deduction,
+                "comment_path": f"students/{identifier}/comments.md",
+            })
+        state = load_comment_summary_state(state_path)
+        cumulative_rows = merge_comment_summary_rows(
+            state.get("rows", []), current_rows
+        )
+        history = state.get("history", [])
+        if not isinstance(history, list):
+            history = []
+        run_time = _comments_run_time(run)
+        history.append({
+            "path": f"<workspace-path>/{run.summary.relative_to(workspace).as_posix()}",
+            "ran_at": run_time,
+            "submissions": [row["submission"] for row in current_rows],
+        })
+        state_path.write_text(
+            json.dumps({"rows": cumulative_rows, "history": history}, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
+        write_comment_summary(
+            workspace,
+            run.summary,
+            current_rows,
+            run_time,
+            title="Comment Generation Run Summary",
+            processed_count=len(current_rows),
+            total_count=len(current_rows),
+            artifact_root=run.directory,
+        )
+        write_comment_summary(
+            workspace,
+            summary_path,
+            cumulative_rows,
+            run_time,
+            title="Comments Summary",
+            processed_count=len(current_rows),
+            total_count=len(cumulative_rows),
+            history=history,
+        )
+        if legacy_comments_path.is_file():
+            run.archive(legacy_comments_path, "legacy/comments.md")
+            legacy_comments_path.unlink()
         run.manifest["submissions"] = selected
-        run.archive(output_path, "comments.md")
         run.save()
-    print(f"{_colorize('Compiled comments:', 'green')} {_display_workspace_path(workspace, output_path)}")
+    print(
+        f"{_colorize('Generated comments summary:', 'green')} "
+        f"{_display_workspace_path(workspace, summary_path)}"
+    )
     if interactive:
         _print_comments_command(
             str(workspace), rubric_path,
             selected,
-            args.output,
             args.allow_incomplete,
             args.allow_stale_rubric,
         )
@@ -2654,6 +2708,7 @@ def _index_file_choices(workspace: str | Path) -> list[str]:
         "runtime-output.log",
         "runtime-output.diff",
         "rubric-checklist.md",
+        "comments.md",
         "notes.txt",
         "overrides.json",
     ]

@@ -509,6 +509,17 @@ class ConsolidatedImportCommandTests(unittest.TestCase):
             "identifier", False, True,
         )
 
+    def test_index_file_choices_include_student_comments(self) -> None:
+        """Offer generated student comments in the interactive index choices."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            (workspace / "students" / "student01").mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+
+            choices = main._index_file_choices(workspace)
+
+            self.assertIn("comments.md", choices)
+
 
 class RubricCommandTests(unittest.TestCase):
     """Verify checklist generation and aggregate comment compilation commands."""
@@ -637,6 +648,11 @@ class RubricCommandTests(unittest.TestCase):
             "Compile comments with incomplete checklists? [y/N]: "
         )
 
+    def test_comments_parser_has_no_custom_output_path(self) -> None:
+        """Keep comment generation anchored to the workspace summary layout."""
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            main._comments_parser().parse_args(["--output", "custom.md"])
+
     def test_generate_checklists_and_comments(self) -> None:
         """Create an editable checklist and compile its completed comments."""
         with tempfile.TemporaryDirectory() as directory:
@@ -684,6 +700,10 @@ class RubricCommandTests(unittest.TestCase):
                 .replace("[ ] [**R-01**]", "[x] [**R-01**]"),
                 encoding="utf-8",
             )
+            (workspace / "comments.md").write_text(
+                "# Compiled Rubric Comments\n\nLegacy output.\n",
+                encoding="utf-8",
+            )
             self.assertEqual(
                 main.main([
                     "generate-comments",
@@ -692,8 +712,107 @@ class RubricCommandTests(unittest.TestCase):
                 ]),
                 0,
             )
-            comments = (workspace / "comments.md").read_text(encoding="utf-8")
+            summary = (workspace / "comments-summary.md").read_text(encoding="utf-8")
+            self.assertIn("student01", summary)
+            self.assertIn("-2", summary)
+            self.assertIn(
+                "[Open comments](students/student01/comments.md)",
+                summary,
+            )
+            comments = (student_root / "comments.md").read_text(encoding="utf-8")
             self.assertIn("Please address the missing requirement.", comments)
+            self.assertTrue((workspace / "comments-state.json").is_file())
+            self.assertFalse((workspace / "comments.md").exists())
+            run_directories = sorted((workspace / "runs").glob("*-generate-comments"))
+            self.assertEqual(len(run_directories), 1)
+            self.assertTrue(
+                (run_directories[0] / "legacy/comments.md").is_file()
+            )
+
+    def test_comment_summary_accumulates_students_and_history(self) -> None:
+        """Retain prior students while replacing only selected comment rows."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            references = workspace / "references"
+            references.mkdir(parents=True)
+            (workspace / "workspace.json").write_text("{}", encoding="utf-8")
+            rubric = references / "rubric.txt"
+            rubric.write_text(
+                "group: Root | sum\n"
+                "  group: Output | sum(cap=3)\n"
+                "    rule: R-01 | Missing output | deduction=2\n"
+                "      comment_if: applied\n"
+                "        > Missing output.\n"
+                "    rule: R-02 | Wrong output | deduction=2\n"
+                "      comment_if: applied\n"
+                "        > Wrong output.\n",
+                encoding="utf-8",
+            )
+            for identifier in ("student01", "student02"):
+                student_root = workspace / "students" / identifier
+                student_root.mkdir(parents=True)
+                (student_root / "submission_metadata.json").write_text(
+                    json.dumps({"identifier": identifier}), encoding="utf-8"
+                )
+
+            self.assertEqual(
+                main.main([
+                    "generate-rubric-checklists",
+                    "--workspace", str(workspace),
+                    "--rubric", str(rubric),
+                    "--create-notes",
+                ]),
+                0,
+            )
+            for identifier in ("student01", "student02"):
+                checklist_path = (
+                    workspace / "students" / identifier / "rubric-checklist.md"
+                )
+                checklist = checklist_path.read_text(encoding="utf-8")
+                checklist_path.write_text(
+                    checklist
+                    .replace("Grading status: [ ]", "Grading status: [x]")
+                    .replace("[ ] [**R-01**]", "[x] [**R-01**]")
+                    .replace("[ ] [**R-02**]", "[x] [**R-02**]"),
+                    encoding="utf-8",
+                )
+
+            self.assertEqual(
+                main.main([
+                    "generate-comments",
+                    "--workspace", str(workspace),
+                    "--rubric", str(rubric),
+                ]),
+                0,
+            )
+            first_summary = (workspace / "comments-summary.md").read_text()
+            self.assertEqual(first_summary.count("[Open comments]"), 2)
+            self.assertIn("-3", first_summary)
+
+            self.assertEqual(
+                main.main([
+                    "generate-comments",
+                    "--workspace", str(workspace),
+                    "--rubric", str(rubric),
+                    "--submission", "student01",
+                ]),
+                0,
+            )
+            summary = (workspace / "comments-summary.md").read_text()
+            self.assertEqual(summary.count("[Open comments]"), 2)
+            state = json.loads((workspace / "comments-state.json").read_text())
+            self.assertEqual(
+                [row["submission"] for row in state["rows"]],
+                ["student01", "student02"],
+            )
+            self.assertEqual(len(state["history"]), 2)
+            self.assertIn("student01", state["history"][1]["submissions"])
+            self.assertTrue(
+                all(
+                    (path / "summary.md").is_file()
+                    for path in sorted((workspace / "runs").glob("*-generate-comments"))
+                )
+            )
 
 
 class WorkspaceReportTests(unittest.TestCase):

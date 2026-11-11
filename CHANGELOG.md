@@ -40,6 +40,14 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Added generated per-student `comments.md` files to the interactive standard
+  choices for `generate-index`.
+
+- Changed `generate-comments` to write individual per-student comment files
+  and a cumulative `comments-summary.md` table with effective deductions,
+  student links, comment links, and retained run history. Older aggregate
+  `comments.md` output is archived during migration.
+
 - Student imports no longer implicitly require or prompt students for
   `CMakeLists.txt`; teacher imports now require it in the selected template and
   classify extracted template files as instructor-owned student-import inputs.

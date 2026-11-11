@@ -191,10 +191,10 @@ the original archive.
    notes in the submission's `notes.txt` file. Each rule entry includes its
    deduction and aggregation, with the automated result and evidence shown
    beneath the rule when available.
-10. After all checklists are complete, the application compiles the comments for
-   every student; the TA transfers the resulting comments and points into the
-   spreadsheet. Structured corrections to automated findings remain in
-   `overrides.json`.
+10. After all checklists are complete, the application generates one comments
+   file per student plus a cumulative summary table; the TA follows the summary
+   links and transfers the comments and points into the spreadsheet. Structured
+   corrections to automated findings remain in `overrides.json`.
 11. The workspace remains reproducible so the TA can rerun grading after fixing
    one submission or changing a grading rule.
 
@@ -476,10 +476,12 @@ Git-style unified annotations. Source files are not used for this diff. Binary
 content, skipped execution, missing references, and unreadable inputs receive
 diagnostic content rather than stopping the report. The
 workspace-level `references/rubric-comments.md` contains generated reusable
-guidance, while `comments.md` is the latest compiled comments document. The cohort-level
-`similarity-report.txt` is stored at the workspace root. The cumulative
-`report-summary.md` and `import-summary.md` retain the latest known row for
-every submission, backed by `report-state.json` and `import-state.json`,
+guidance, while `comments-summary.md` is the cumulative comments table and
+`students/<identifier>/comments.md` contains the latest comments for one
+student. The cohort-level `similarity-report.txt` is stored at the workspace
+root. The cumulative `report-summary.md`, `import-summary.md`, and
+`comments-summary.md` retain the latest known row for every submission, backed
+by `report-state.json`, `import-state.json`, and `comments-state.json`,
 respectively.
 
 To regenerate only these artifacts from existing runtime logs, run

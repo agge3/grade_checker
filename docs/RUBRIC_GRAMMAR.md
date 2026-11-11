@@ -229,8 +229,12 @@ match the current rubric. In interactive mode, the command lists incomplete
 checklists and asks whether to include them; non-interactive runs require
 `--allow-incomplete` for that exception. Use `--allow-stale-rubric` only when
 intentionally reviewing a checklist generated from an older rubric. The
-aggregate output is
-`comments.md` at the workspace root, while the per-submission checklists and
+the command writes one `students/<submission>/comments.md` file per selected
+submission and maintains the cumulative `comments-summary.md` and
+`comments-state.json` at the workspace root. The summary retains the latest
+row for every student, shows the effective total deduction after caps, and
+links to each student's individual comments. Per-run summaries and archived
+comment files are retained under `runs/`. The per-submission checklists and
 `notes.txt` files remain the sources of manual grading decisions and comments.
 Compiled comments are grouped by the rubric root's immediate child groups.
 Group-level comments are rendered as indented blockquotes without deductions;

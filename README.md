@@ -414,19 +414,29 @@ python3 main.py generate-comments \
   --rubric grading-workspaces/milestone2/references/rubric.txt
 ```
 
-This creates `comments.md` at the workspace root. Compilation rejects
-unfinished checklists or checklists generated from a changed rubric unless the
-corresponding `--allow-incomplete` or `--allow-stale-rubric` option is supplied.
-When run interactively, compilation lists unfinished checklists and asks
-whether to include them; declining leaves compilation incomplete and does not
-write the aggregate comments file.
-The compiled comments are grouped by the rubric's top-level sections. Group
-comments are indented blockquotes without deductions; rule comments and
-rule-specific additional comments use `> (-N)` before the comment text. Sections
-whose cap actually reduces the deduction use `(capped: -N, total: -M)` to show
-both the effective capped deduction and the pre-cap total; other sections use
-`(total: -N)`. Sections with no active comments or rule-specific additional
-comments are omitted.
+This creates `comments-summary.md` at the workspace root, individual comments
+at `students/<submission>/comments.md`, and cumulative state in
+`comments-state.json`. The summary keeps the latest row for every student,
+including the display name, effective total deduction after rubric caps, and a
+link to that student's comments. Each generation run is also retained in the
+summary's run history and in `runs/<timestamp>-generate-comments/`, including
+archived copies of the generated student comments.
+
+Compilation rejects unfinished checklists or checklists generated from a
+changed rubric unless the corresponding `--allow-incomplete` or
+`--allow-stale-rubric` option is supplied. When run interactively, compilation
+lists unfinished checklists and asks whether to include them; declining leaves
+the existing cumulative summary unchanged. If an older workspace-level
+`comments.md` exists, the first new run archives it as a legacy artifact and
+migrates the workspace to the summary-and-individual-comments layout.
+
+Each individual comments file remains grouped by the rubric's top-level
+sections. Group comments are indented blockquotes without deductions; rule
+comments and rule-specific additional comments use `> (-N)` before the comment
+text. Sections whose cap actually reduces the deduction use
+`(capped: -N, total: -M)` to show both the effective capped deduction and the
+pre-cap total; other sections use `(total: -N)`. Sections with no active
+comments or rule-specific additional comments are omitted.
 
 ### VS Code rubric language support
 
@@ -518,7 +528,7 @@ python3 main.py generate-index rubric-checklist.md \
 
 It can also be supplied with `--file` (or `--filepath`). With no filepath, the
 interactive command offers standard report files (`report.txt`, both logs,
-`rubric-checklist.md`, `notes.txt`, and `overrides.json`), directories found in student submissions
+`rubric-checklist.md`, `comments.md`, `notes.txt`, and `overrides.json`), directories found in student submissions
 (such as `src-files/` and `uml-diagrams/`), and configured required student
 submission files. Required student files are linked from each student's
 `src-files/` directory.
@@ -621,9 +631,9 @@ method body; header sections use `(line N):` on the section label and body
 comment blocks use the same marker on the preceding line. Empty evidence
 subsections are omitted. Full build and runtime output remain available in the
 linked log files.
-Run `generate-comments` after all checklists are complete to compile comments
-for every student into the workspace-level `comments.md`. Structured corrections
-belong in `overrides.json`.
+Run `generate-comments` after all checklists are complete to create the
+per-student comments and cumulative `comments-summary.md`. Structured
+corrections belong in `overrides.json`.
 
 Console output and reports show the absolute workspace path once as a path
 prefix; paths inside the workspace are then displayed as `<workspace-path>/...`.
