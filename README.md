@@ -618,8 +618,9 @@ be entered.
 
 Each submission report directory includes an editable `rubric-checklist.md` for
 the grader's manual rule checks, plus a plain-text `notes.txt` file for overall
-TA notes. The checklist links to the
-authoritative rubric, which contains the reusable comment templates.
+TA notes. The checklist's top-level source link uses the absolute path to the
+authoritative rubric, which contains the reusable comment templates. Rule and
+section links retain anchors into the rubric.
 The generated `report.txt` contains automated findings and
 evidence, including file-header, configured-method, and method-documentation
 details, GTest/extra-credit configuration status, and output-check status.

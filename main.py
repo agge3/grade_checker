@@ -1516,6 +1516,7 @@ def generate_rubric_checklists(arguments: Sequence[str]) -> int:
                 display_submission_name(identifier, names),
                 rubric_digest,
                 _load_automated_findings(student_root),
+                str(rubric_path),
             )
             if checklist_path.is_file() and existing_policy == "override":
                 run.archive(

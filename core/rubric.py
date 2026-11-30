@@ -646,14 +646,18 @@ def render_rubric_checklist(
     student_name: str = "",
     rubric_digest: str | None = None,
     automated_findings: list[AutomatedFinding] | None = None,
+    source_rubric_path: str | None = None,
 ) -> str:
     """Render a checkbox-only per-submission Markdown grading checklist.
 
     :param text: Rubric text in the documented indented grammar.
-    :param guidance_path: Relative path from the checklist to rubric guidance.
+    :param guidance_path: Path from the checklist to the rubric used for
+        section and rule links.
     :param student_name: Optional display name shown in the checklist heading.
     :param rubric_digest: Optional SHA-256 digest used to detect stale records.
     :param automated_findings: Automated results used to expand rule templates.
+    :param source_rubric_path: Optional absolute path shown in the top-level
+        source link; defaults to ``guidance_path``.
     :return: Markdown checklist containing source links and rule checkboxes.
     :raises ValueError: If text is not a valid rubric.
     """
@@ -664,6 +668,7 @@ def render_rubric_checklist(
     if student_name:
         title += f" — {student_name}"
     guidance_url = quote(guidance_path, safe="/#._-~")
+    source_url = quote(source_rubric_path or guidance_path, safe="/:#._-~")
     lines = [
         "<!-- GENERATED RUBRIC CHECKLIST: RULES COME FROM THE SOURCE RUBRIC. -->",
     ]
@@ -674,7 +679,7 @@ def render_rubric_checklist(
         "",
         "> Per-submission grading record. Check the rules that apply.",
         ">",
-        f"> [Source rubric]({guidance_url})",
+        f"> [Source rubric]({source_url})",
         "> Overall notes: [notes.txt](notes.txt)",
         "",
         "Grading status: [ ] complete",

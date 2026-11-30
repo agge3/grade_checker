@@ -320,8 +320,9 @@ leaf rules. Group aggregation expressions such as `sum(cap=20)` and
 `select(1, highest_deduction)` define how deductions combine. The CLI renders
 the source into one editable `students/<submission>/rubric-checklist.md` and
 `notes.txt` per submission. Checklists contain only rule-selection checkboxes
-and links directly to the source rubric; grader text is kept in `notes.txt`
-instead of the checklist. `generate-comments` evaluates selected checklists
+and links directly to the source rubric; the top-level link uses its absolute
+path, while rule and section links retain rubric anchors. Grader text is kept
+in `notes.txt` instead of the checklist. `generate-comments` evaluates selected checklists
 and notes files, writes one `students/<submission>/comments.md` per
 submission, and maintains the cumulative `comments-summary.md` and
 `comments-state.json`. The summary keeps the latest row for every submission,

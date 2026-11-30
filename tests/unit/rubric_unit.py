@@ -117,11 +117,13 @@ group: overall | Overall | sum
             "../../references/rubric-comments.md",
             "Ada Lovelace",
             "a" * 64,
+            source_rubric_path="/work/references/rubric.txt",
         )
 
         self.assertIn("# Rubric Guidance", guidance)
         self.assertIn("When `applied`:", guidance)
         self.assertIn("# Rubric Checklist — Ada Lovelace", checklist)
+        self.assertIn("> [Source rubric](/work/references/rubric.txt)", checklist)
         self.assertIn("<!-- RUBRIC-SHA256: " + "a" * 64 + " -->", checklist)
         self.assertIn("[**OF-01**](../../references/rubric-comments.md#of-01)", checklist)
         self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist)

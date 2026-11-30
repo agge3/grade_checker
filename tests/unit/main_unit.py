@@ -686,6 +686,9 @@ class RubricCommandTests(unittest.TestCase):
             checklist = student_root / "rubric-checklist.md"
             self.assertTrue(checklist.is_file())
             checklist_text = checklist.read_text(encoding="utf-8")
+            self.assertIn(
+                f"> [Source rubric]({rubric.resolve()})", checklist_text
+            )
             self.assertIn("[**R-01**](../../references/rubric.txt#r-01)", checklist_text)
             self.assertFalse((references / "rubric-comments.md").exists())
             self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist_text)

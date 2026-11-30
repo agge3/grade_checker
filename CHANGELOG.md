@@ -40,6 +40,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Rubric checklists now use an absolute path for the top-level source-rubric
+  link, while rule and section links retain their anchors.
+
 - Added generated per-student `comments.md` files to the interactive standard
   choices for `generate-index`.
 
