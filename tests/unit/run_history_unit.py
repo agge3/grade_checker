@@ -359,11 +359,13 @@ class RunHistoryTests(unittest.TestCase):
                 archive.writestr("CMakeLists.txt", "project(student)")
                 archive.writestr("main.cpp", "int main() {}")
             archive_path = workspace / "raw/teacher.zip"
+            cmake_file = workspace / "CMakeLists.txt"
+            cmake_file.write_text("project(student)", encoding="utf-8")
             with ZipFile(archive_path, "w") as archive:
                 archive.writestr("template.zip", template.getvalue())
-            TeacherImporter(archive_path, workspace, "template.zip").import_teacher_archive()
+            TeacherImporter(archive_path, workspace, "template.zip", cmake_file).import_teacher_archive()
             with self.assertRaisesRegex(ValueError, "was not found"):
-                TeacherImporter(archive_path, workspace, "missing.zip").import_teacher_archive()
+                TeacherImporter(archive_path, workspace, "missing.zip", cmake_file).import_teacher_archive()
             manifests = sorted((workspace / "runs").glob("*/run.json"))
             self.assertEqual([json.loads(path.read_text())["status"] for path in manifests], ["completed", "failed"])
             self.assertEqual(json.loads((manifests[0].parent / "teacher_metadata.json").read_text())["template_member"], "template.zip")

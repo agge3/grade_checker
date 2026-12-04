@@ -2094,6 +2094,10 @@ def _import_teacher_parser(
         "--template-zip",
         help="Exact path of the student-template ZIP inside the teacher archive; prompts if omitted",
     )
+    parser.add_argument(
+        "--cmake-list",
+        help="Path to the CMakeLists.txt source file to add to the imported template",
+    )
     return parser
 
 
@@ -2126,6 +2130,7 @@ def _print_teacher_import_command(
     workspace: str,
     teacher_zip: str,
     template_member: str,
+    cmake_file: str,
     command_path: Sequence[str] = ("import-teacher-zip",),
 ) -> None:
     """Print the CLI form of a completed teacher-materials import.
@@ -2140,6 +2145,7 @@ def _print_teacher_import_command(
         "--workspace", workspace,
         "--teacher-zip", teacher_zip,
         "--template-zip", template_member,
+        "--cmake-list", cmake_file,
     ])
 
 
@@ -2159,7 +2165,7 @@ def import_teacher_zip(
     """
     args = _import_teacher_parser().parse_args(list(arguments))
     interactive = (
-        not args.workspace or not args.teacher_zip or not args.template_zip
+        not args.workspace or not args.teacher_zip or not args.template_zip or not args.cmake_list
     )
     try:
         import questionary
@@ -2190,13 +2196,23 @@ def import_teacher_zip(
         if args.template_zip
         else _select_template_member(importer)
     )
+    if args.cmake_list:
+        cmake_file_value = _clean_entered_value(args.cmake_list)
+    elif questionary is None or not sys.stdin.isatty() or not sys.stdout.isatty():
+        cmake_file_value = _clean_entered_value(input("CMakeLists.txt source file: "))
+    else:
+        cmake_file_value = questionary.path("CMakeLists.txt source file:").ask()
+        if cmake_file_value is None:
+            raise ValueError("CMakeLists.txt source prompt was cancelled.")
+        cmake_file_value = _clean_entered_value(cmake_file_value)
     result = TeacherImporter(
-        teacher_zip_value, workspace_value, template_member
+        teacher_zip_value, workspace_value, template_member, cmake_file_value
     ).import_teacher_archive(operation_name=operation_name)
     _print_teacher_import_result(result)
     if interactive:
         _print_teacher_import_command(
-            workspace_value, teacher_zip_value, template_member, command_path
+            workspace_value, teacher_zip_value, template_member, cmake_file_value,
+            command_path
         )
     return 0
 

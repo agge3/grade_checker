@@ -90,7 +90,8 @@ submission rules are optional milestone configuration under
 `submission.required_files` and `submission.optional_files`; the legacy
 `files` setting remains reserved for instructor/template files. The importer
 does not add `CMakeLists.txt` to student required files implicitly. Teacher
-import validates that the selected template contains `CMakeLists.txt`, and
+import copies the selected template without imposing files outside the teacher ZIP
+format, and
 student import treats extracted template files as instructor-owned files while
 keeping student `required_files` separate.
 Rejected files matching the configured top-level `files` list are grouped into
@@ -139,7 +140,9 @@ The `import instructor-files` command requires an initialized workspace and
 the exact member name of the nested student-template ZIP. `TeacherImporter` copies
 the outer archive to `raw/`, extracts non-template artifacts under
 `references/teacher/`, extracts the template under `references/template/`, and
-records provenance in `references/teacher_metadata.json`. Unsafe archive paths
+copies a separately selected CMakeLists source to
+`references/template/CMakeLists.txt`, and records provenance in
+`references/teacher_metadata.json`. Unsafe archive paths
 are rejected and `.grader-ignore` template files are skipped. The package
 contains the grading spreadsheet, reference solution, expected output, and
 other instructor files; rubric creation remains a separate manual workflow.

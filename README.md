@@ -149,8 +149,8 @@ python3 main.py import student-submissions multiple-canvas-submissions \
 ```
 
 The student importer does not implicitly require or prompt for `CMakeLists.txt`.
-The teacher import requires `CMakeLists.txt` in the selected template, while
-student `required_files` continue to describe only files students must submit.
+The teacher importer copies the selected template according to the teacher ZIP's
+format; student `required_files` continue to describe only files students must submit.
 
 Repeat `--submission` to import several selected submissions. If the option is
 omitted in an interactive terminal, the importer first asks whether all
@@ -190,9 +190,7 @@ milestone configuration's `submission` section:
 ```
 
 The milestone's top-level `files` list and the imported teacher template
-identify instructor-provided files. The teacher template must contain
-`CMakeLists.txt`; that file is required for the teacher import, not from each
-student. When a student submits one of those files, the importer leaves it out of the
+identify instructor-provided files. When a student submits one of those files, the importer leaves it out of the
 normalized student workspace and emits one grouped warning listing all such
 files. Other ignored files whose names contain `test` or `extra` as
 separator-delimited, case-insensitive tokens are grouped into one potential
@@ -258,7 +256,8 @@ template member:
 python3 main.py import instructor-files \
   --workspace grading-workspaces/milestone2 \
   --teacher-zip teacher-materials.zip \
-  --template-zip student-template.zip
+  --template-zip student-template.zip \
+  --cmake-list CMakeLists.txt
 ```
 
 The previous `import-student-canvas-submissions`, `import-submissions`,
@@ -270,7 +269,9 @@ aliases for existing scripts.
 The instructor import preserves the teacher archive under `raw/`, extracts all
 other teacher files under `references/teacher/`, extracts the selected template
 under `references/template/`, and writes `references/teacher_metadata.json`.
-Template files ending in `.grader-ignore` are excluded. The importer treats the
+Pass `--cmake-list` with a separate local `CMakeLists.txt` source; interactive
+imports prompt for it separately. That file is copied to
+`references/template/CMakeLists.txt`. Template files ending in `.grader-ignore` are excluded. The importer treats the
 spreadsheet, solution, expected output, and other non-template files as one
 instructor package; it does not import or generate a rubric.
 

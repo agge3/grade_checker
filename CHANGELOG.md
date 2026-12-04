@@ -60,8 +60,12 @@ maintainer must not move these entries into a numbered release or change
   `comments.md` output is archived during migration.
 
 - Student imports no longer implicitly require or prompt students for
-  `CMakeLists.txt`; teacher imports now require it in the selected template and
-  classify extracted template files as instructor-owned student-import inputs.
+  `CMakeLists.txt`; teacher imports accept templates without it and classify
+  extracted template files as instructor-owned student-import inputs.
+
+- Teacher imports now collect a separate CMakeLists source path through the
+  `--cmake-list` option or an interactive prompt, then add that file to the
+  imported template.
 
 - Student submission imports now group ignored instructor-provided files and
   potential extra-credit files into separate warnings, retain individual

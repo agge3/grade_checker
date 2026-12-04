@@ -201,6 +201,8 @@ class TeacherImportTests(unittest.TestCase):
             (workspace / "workspace.json").write_text("{}", encoding="utf-8")
             teacher_zip = root / "teacher.zip"
             template_bytes = root / "template.zip"
+            cmake_file = root / "CMakeLists.txt"
+            cmake_file.write_text("project(test)", encoding="utf-8")
             with ZipFile(template_bytes, "w") as template:
                 template.writestr("CMakeLists.txt", "project(test)")
                 template.writestr("notes.grader-ignore", "ignored")
@@ -209,7 +211,7 @@ class TeacherImportTests(unittest.TestCase):
                 teacher.writestr("solution.cpp", "int main() {}")
 
             result = TeacherImporter(
-                teacher_zip, workspace, "student-template.zip"
+                teacher_zip, workspace, "student-template.zip", cmake_file
             ).import_teacher_archive()
             self.assertEqual(result.template_files, ("CMakeLists.txt",))
             self.assertEqual(result.reference_files, ("solution.cpp",))
@@ -217,8 +219,8 @@ class TeacherImportTests(unittest.TestCase):
             self.assertTrue((workspace / "references/template/CMakeLists.txt").is_file())
             self.assertTrue((workspace / "references/teacher/solution.cpp").is_file())
 
-    def test_import_teacher_zip_requires_cmake_in_template(self) -> None:
-        """Reject a teacher template that cannot provide the build project file."""
+    def test_import_teacher_zip_accepts_template_without_cmake(self) -> None:
+        """Import the teacher template even when its fixed format omits CMake."""
         from zipfile import ZipFile
 
         with tempfile.TemporaryDirectory() as directory:
@@ -228,15 +230,22 @@ class TeacherImportTests(unittest.TestCase):
             (workspace / "workspace.json").write_text("{}", encoding="utf-8")
             teacher_zip = root / "teacher.zip"
             template_bytes = root / "template.zip"
+            cmake_file = root / "CMakeLists.txt"
+            cmake_file.write_text("project(test)", encoding="utf-8")
             with ZipFile(template_bytes, "w") as template:
                 template.writestr("README.md", "template")
             with ZipFile(teacher_zip, "w") as teacher:
                 teacher.write(template_bytes, "student-template.zip")
 
-            with self.assertRaisesRegex(ValueError, "CMakeLists.txt"):
-                TeacherImporter(
-                    teacher_zip, workspace, "student-template.zip"
-                ).import_teacher_archive()
+            result = TeacherImporter(
+                teacher_zip, workspace, "student-template.zip", cmake_file
+            ).import_teacher_archive()
+            self.assertEqual(result.template_files, ("README.md", "CMakeLists.txt"))
+            self.assertTrue((workspace / "references/template/README.md").is_file())
+            self.assertEqual(
+                (workspace / "references/template/CMakeLists.txt").read_text(encoding="utf-8"),
+                "project(test)",
+            )
 
     @patch("main.import_teacher_zip", return_value=0)
     def test_main_dispatches_teacher_import(self, import_teacher_zip) -> None:
