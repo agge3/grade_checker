@@ -1,8 +1,8 @@
 """Parse structured grading rubrics and render grader checklists.
 
-The rubric language deliberately keeps scoring behavior on group nodes and
-point values on leaf rules. This makes capped sums and mutually exclusive
-rules explicit without requiring a reader to infer meaning from prose.
+Top-level rubric sections partition the criteria. Sections and nested rule
+groups aggregate leaf-rule deductions, while the rubric container has no
+assignment-level cap.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ class AutomatedRuleTemplate:
 
 @dataclass
 class RubricGroup:
-    """Represent a hierarchical rubric group.
+    """Represent a hierarchical rule group within a rubric section.
 
     :param identifier: Local stable identifier for this group.
     :param title: Human-readable category or deduction-pool name.
@@ -131,9 +131,23 @@ class RubricGroup:
     children: list[RubricNode] = field(default_factory=list)
     comments: list[RubricComment] = field(default_factory=list)
     absolute_identifier: str | None = None
+    is_rubric_container: bool = False
 
 
-RubricNode: TypeAlias = RubricGroup | RubricRule | AutomatedRuleTemplate
+@dataclass
+class RubricSection(RubricGroup):
+    """Represent one scored, top-level portion of an assignment rubric.
+
+    :param identifier: Stable local identifier for this section.
+    :param title: Human-readable name shown in checklists and comments.
+    :param aggregation: Operation used to combine deductions in the section.
+    :param children: Rules and rule groups belonging only to this section.
+    :param comments: Conditional section-level feedback templates.
+    :param absolute_identifier: Fully scoped identifier assigned after parsing.
+    """
+
+
+RubricNode: TypeAlias = RubricSection | RubricGroup | RubricRule | AutomatedRuleTemplate
 
 
 @dataclass(frozen=True)
@@ -157,10 +171,10 @@ class EvaluatedRubricComment:
 
 @dataclass(frozen=True)
 class RubricSectionEvaluation:
-    """Describe one root-child rubric section and its compiled comments.
+    """Describe one rubric section and its compiled comments.
 
     :param title: Section title taken from a root group's immediate child.
-    :param aggregation: Section aggregation, if the section is a group.
+    :param aggregation: Deduction aggregation configured for the section.
     :param deduction: Effective section deduction after its aggregation.
     :param total_deduction: Section deduction before its own cap.
     :param comments: Active comments belonging to the section's subtree.
@@ -198,15 +212,28 @@ class CompletedRubricChecklist:
     :param applied_rule_ids: Rule identifiers marked as applied by the grader.
     :param additional_comments: Student-specific comments keyed by rule ID.
     :param overall_notes: Submission-level notes from the checklist.
-    :param complete: Whether the checklist's completion marker is checked.
+    :param completed_section_ids: Section identifiers marked complete.
+    :param section_ids: All section identifiers represented by the checklist.
     :param rubric_digest: SHA-256 digest recorded when the checklist was made.
     """
 
     applied_rule_ids: frozenset[str]
     additional_comments: dict[str, str]
     overall_notes: str
-    complete: bool
+    completed_section_ids: frozenset[str]
+    section_ids: frozenset[str]
+    legacy_complete: bool
     rubric_digest: str | None
+
+    @property
+    def complete(self) -> bool:
+        """Report whether every represented rubric section is complete.
+
+        :return: Whether all section completion markers are checked.
+        """
+        if self.section_ids:
+            return self.completed_section_ids >= self.section_ids
+        return self.legacy_complete
 
 
 @dataclass(frozen=True)
@@ -223,6 +250,8 @@ class _NodeEvaluation:
 
 _INDENT_WIDTH = 2
 _GROUP_PREFIX = "group:"
+_RUBRIC_PREFIX = "rubric:"
+_SECTION_PREFIX = "rubric-section:"
 _RULE_PREFIX = "rule:"
 _COMMENT_PREFIX = "comment_if:"
 _AUTO_RULE_PREFIX = "auto_rule:"
@@ -237,7 +266,11 @@ _RULE_CHECKBOX_PATTERN = re.compile(
     r"(?:\*\*(?P<plain_identifier>[^*]+)\*\*|"
     r"\[\*\*(?P<linked_identifier>[^*]+)\*\*\]\([^)]+\))"
 )
-_COMPLETION_PATTERN = re.compile(
+_SECTION_COMPLETION_PATTERN = re.compile(
+    r"^\s*-\s+\[(?P<state>[ xX])\]\s+Section complete"
+    r"\s+<!--\s*RUBRIC-SECTION:\s*(?P<identifier>[A-Za-z0-9_.-]+)\s*-->"
+)
+_LEGACY_COMPLETION_PATTERN = re.compile(
     r"^\s*Grading status:\s*\[(?P<state>[ xX])\]"
 )
 _DIGEST_PATTERN = re.compile(
@@ -252,7 +285,7 @@ def parse_rubric(text: str) -> RubricGroup:
     """Parse an indented rubric document into a structured rubric tree.
 
     :param text: Rubric text using the grammar documented in the rubric guide.
-    :return: The root rubric group.
+    :return: The parsed rubric container and its sections.
     :raises ValueError: If indentation, aggregation, rule, or comment syntax is
         invalid.
     """
@@ -260,11 +293,11 @@ def parse_rubric(text: str) -> RubricGroup:
     if not entries:
         raise ValueError("Rubric is empty.")
     if entries[0][0] != 0:
-        raise ValueError("The root rubric group must start at indentation 0.")
+        raise ValueError("The root rubric declaration must start at indentation 0.")
 
-    root, next_index = _parse_node(entries, 0, 0)
+    root, next_index = _parse_node(entries, 0, 0, root=True)
     if not isinstance(root, RubricGroup):
-        raise ValueError("The root rubric node must be a group.")
+        raise ValueError("The root rubric node must be a rubric container.")
     if next_index != len(entries):
         line_number = entries[next_index][2]
         raise ValueError(f"Unexpected rubric content on line {line_number}.")
@@ -336,13 +369,15 @@ def expand_automated_rubric(
                     dict(finding["values"]),
                     tuple(finding["evidence"]),
                 ))
-        return RubricGroup(
+        group_type = RubricSection if isinstance(group, RubricSection) else RubricGroup
+        return group_type(
             group.identifier,
             group.title,
             group.aggregation,
             children,
             list(group.comments),
             group.absolute_identifier,
+            group.is_rubric_container,
         )
 
     expanded = expand_group(rubric)
@@ -388,9 +423,9 @@ def calculate_deduction(
     rubric: RubricGroup,
     applied_rule_ids: set[str],
 ) -> Number:
-    """Calculate a rubric's total deduction from selected leaf rule IDs.
+    """Calculate the sum of section deductions from selected leaf rule IDs.
 
-    :param rubric: Root rubric group whose child aggregations define scoring.
+    :param rubric: Rubric container holding the top-level sections.
     :param applied_rule_ids: Identifiers of leaf rules found in a submission.
     :return: The recursively aggregated deduction.
     :raises ValueError: If an applied identifier is not present in the rubric.
@@ -414,9 +449,9 @@ def evaluate_rubric(
     rubric: RubricGroup,
     applied_rule_ids: set[str],
 ) -> RubricEvaluation:
-    """Evaluate a completed rubric and retain the selection trace.
+    """Evaluate selected deductions and retain their section-level trace.
 
-    :param rubric: Root rubric group whose aggregations define the deduction.
+    :param rubric: Rubric container holding the top-level sections.
     :param applied_rule_ids: Leaf rule identifiers marked by the grader.
     :return: Deduction, selected rules, and active conditional comments.
     :raises ValueError: If an applied identifier is not present in the rubric.
@@ -551,14 +586,28 @@ def parse_completed_checklist(text: str) -> CompletedRubricChecklist:
     in_overall_notes = False
     current_rule: str | None = None
     active_comment_rule: str | None = None
+    completed_section_ids: set[str] = set()
+    section_ids: set[str] = set()
+    legacy_complete = False
     for raw_line in text.splitlines():
         digest_match = _DIGEST_PATTERN.match(raw_line)
         if digest_match:
             rubric_digest = digest_match.group("digest").lower()
 
-        completion_match = _COMPLETION_PATTERN.match(raw_line)
+        completion_match = _SECTION_COMPLETION_PATTERN.match(raw_line)
         if completion_match:
-            complete = completion_match.group("state").lower() == "x"
+            identifier = completion_match.group("identifier")
+            if identifier in section_ids:
+                raise ValueError(
+                    f"Rubric section '{identifier}' has more than one completion marker."
+                )
+            section_ids.add(identifier)
+            if completion_match.group("state").lower() == "x":
+                completed_section_ids.add(identifier)
+
+        legacy_completion_match = _LEGACY_COMPLETION_PATTERN.match(raw_line)
+        if legacy_completion_match:
+            legacy_complete = legacy_completion_match.group("state").lower() == "x"
 
         rule_match = _RULE_CHECKBOX_PATTERN.match(raw_line)
         if rule_match:
@@ -615,7 +664,9 @@ def parse_completed_checklist(text: str) -> CompletedRubricChecklist:
         frozenset(applied_rule_ids),
         additional_comments,
         overall_notes,
-        complete,
+        frozenset(completed_section_ids),
+        frozenset(section_ids),
+        legacy_complete,
         rubric_digest,
     )
 
@@ -636,8 +687,18 @@ def render_rubric_guidance(text: str, source_path: str) -> str:
         f"> Source rubric: [{source_path}]({quote(source_path, safe='/#._-')})",
         "",
     ]
-    _render_guidance_group(rubric, lines, 2)
-    return "\n".join(lines) + "\n"
+    lines.extend([f"## {rubric.title} — `{rubric.identifier}`", ""])
+    _render_guidance_comments(rubric.comments, lines)
+    if rubric.is_rubric_container:
+        for child in rubric.children:
+            if isinstance(child, RubricGroup):
+                _render_guidance_group(child, lines, 3)
+    elif all(isinstance(child, RubricGroup) for child in rubric.children):
+        for child in rubric.children:
+            _render_guidance_group(child, lines, 3)
+    else:
+        _render_guidance_group(rubric, lines, 3)
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def render_rubric_checklist(
@@ -658,7 +719,7 @@ def render_rubric_checklist(
     :param automated_findings: Automated results used to expand rule templates.
     :param source_rubric_path: Optional absolute path shown in the top-level
         source link; defaults to ``guidance_path``.
-    :return: Markdown checklist containing source links and rule checkboxes.
+    :return: Markdown checklist with one completion task per section and rule checkboxes.
     :raises ValueError: If text is not a valid rubric.
     """
     rubric = parse_rubric(text)
@@ -682,11 +743,17 @@ def render_rubric_checklist(
         f"> [Source rubric]({source_url})",
         "> Overall notes: [notes.txt](notes.txt)",
         "",
-        "Grading status: [ ] complete",
-        "",
     ])
-    _render_checklist_group(rubric, lines, 0, guidance_url, root=True)
-    return "\n".join(lines) + "\n"
+    if rubric.is_rubric_container or all(
+        isinstance(child, RubricGroup) for child in rubric.children
+    ):
+        for child in rubric.children:
+            if isinstance(child, RubricGroup):
+                # Legacy root groups remain readable while their source files are migrated.
+                _render_checklist_group(child, lines, 0, guidance_url, root=True)
+    else:
+        _render_checklist_group(rubric, lines, 0, guidance_url, root=True)
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def render_compiled_comments(
@@ -987,8 +1054,9 @@ def _render_guidance_group(
     :param heading_level: Markdown heading level for the group.
     """
     level = "#" * min(heading_level, 6)
+    identifier = f" — `{group.identifier}`" if group.identifier else ""
     output.extend([
-        f"{level} {group.title} — `{group.identifier}`",
+        f"{level} {group.title}{identifier}",
         f"**Aggregation:** `{group.aggregation.display()}`",
         "",
     ])
@@ -1047,17 +1115,23 @@ def _render_checklist_group(
     """
     anchor = _group_anchor(group)
     if root:
+        identifier = f" — `{group.identifier}`" if group.identifier else ""
         output.extend([
-            f"## {group.title} — `{group.identifier}`",
+            f"## {group.title}{identifier}",
             "",
+            f"> Deduction aggregation: `{group.aggregation.display()}`",
+            "",
+            f"- [ ] Section complete <!-- RUBRIC-SECTION: "
+            f"{group.absolute_identifier or group.identifier or _markdown_anchor(group.title)} -->",
             f"- [Source rubric]({guidance_url}#{anchor})",
             "",
         ])
         child_depth = 0
     else:
         indentation = "  " * depth
+        identifier = f" (`{group.identifier}`)" if group.identifier else ""
         output.extend([
-            f"{indentation}- **{group.title}** (`{group.identifier}`) — "
+            f"{indentation}- **{group.title}**{identifier} — "
             f"`{group.aggregation.display()}`",
             f"{indentation}  - [Source rubric]({guidance_url}#{anchor})",
         ])
@@ -1247,12 +1321,15 @@ def _parse_node(
     entries: list[tuple[int, str, int]],
     index: int,
     expected_indent: int,
+    *,
+    root: bool = False,
 ) -> tuple[RubricNode, int]:
-    """Parse one group or rule and its indented children.
+    """Parse one rubric declaration and its indented children.
 
     :param entries: Non-empty rubric entries with indentation metadata.
     :param index: Index of the node to parse.
     :param expected_indent: Required indentation for the node.
+    :param root: Whether this declaration is the rubric document container.
     :return: The parsed node and the next unconsumed entry index.
     :raises ValueError: If the node or any child has invalid syntax.
     """
@@ -1263,15 +1340,23 @@ def _parse_node(
             f"found {indentation}."
         )
 
-    if content.startswith(_AUTO_RULE_PREFIX):
+    if root and content.startswith(_RUBRIC_PREFIX):
+        node = _parse_rubric_header(content, line_number)
+    elif content.startswith(_SECTION_PREFIX):
+        if root:
+            raise ValueError("A rubric section cannot be the root declaration.")
+        node = _parse_section_header(content, line_number)
+    elif content.startswith(_AUTO_RULE_PREFIX):
         return _parse_automated_rule(entries, index, expected_indent)
-    if content.startswith(_GROUP_PREFIX):
+    elif content.startswith(_GROUP_PREFIX):
         node: RubricNode = _parse_group_header(content, line_number)
     elif content.startswith(_RULE_PREFIX):
         node = _parse_rule_header(content, line_number)
     else:
-        raise ValueError(f"Rubric line {line_number} must begin with 'group:', "
-                         "'rule:', or 'auto_rule:'.")
+        raise ValueError(
+            f"Rubric line {line_number} must begin with 'rubric:', "
+            "'rubric-section:', 'group:', 'rule:', or 'auto_rule:'."
+        )
 
     index += 1
     while index < len(entries) and entries[index][0] > expected_indent:
@@ -1289,17 +1374,75 @@ def _parse_node(
                 f"Rule '{node.identifier}' cannot contain nested rubric nodes "
                 f"on line {child_line}."
             )
+        is_rubric = root and content.startswith(_RUBRIC_PREFIX)
+        if child_content.startswith(_SECTION_PREFIX) and not is_rubric:
+            if isinstance(node, RubricSection):
+                raise ValueError(
+                    f"Rubric section cannot contain another section on line {child_line}."
+                )
+            raise ValueError(
+                f"Rubric section on line {child_line} must be a direct child "
+                "of the rubric container."
+            )
+        if is_rubric and not child_content.startswith(_SECTION_PREFIX):
+            raise ValueError(
+                f"Rubric line {child_line} must begin with 'rubric-section:' "
+                "under the rubric container."
+            )
         child, index = _parse_node(entries, index, child_indent)
         node.children.append(child)
 
-    if isinstance(node, RubricGroup) and not node.children:
+    if isinstance(node, RubricGroup) and not node.children and not root:
         raise ValueError(f"Group '{node.title}' has no child rules.")
+    if root and not node.children:
+        raise ValueError(f"Rubric '{node.title}' has no rubric sections.")
+    if root and content.startswith(_RUBRIC_PREFIX) and any(
+        not isinstance(child, RubricSection) for child in node.children
+    ):
+        raise ValueError("Every direct child of a rubric must be a rubric section.")
     if isinstance(node, RubricRule) and not node.comments:
         raise ValueError(
             f"Rule '{node.identifier}' on rubric line {line_number} must include "
             "at least one student-facing comment."
         )
     return node, index
+
+
+def _parse_rubric_header(content: str, line_number: int) -> RubricGroup:
+    """Create the non-scoring container for a rubric document.
+
+    :param content: Stripped rubric declaration text.
+    :param line_number: Source line used in validation errors.
+    :return: A rubric container with neutral sum aggregation.
+    :raises ValueError: If the declaration does not contain an ID and title.
+    """
+    parts = [part.strip() for part in content[len(_RUBRIC_PREFIX):].split("|")]
+    if len(parts) != 2 or not all(parts):
+        raise ValueError(
+            f"Rubric on line {line_number} must use 'id | title'."
+        )
+    return RubricGroup(
+        parts[0], parts[1], Aggregation("sum"), is_rubric_container=True
+    )
+
+
+def _parse_section_header(content: str, line_number: int) -> RubricSection:
+    """Create a scored top-level rubric section.
+
+    :param content: Stripped rubric-section declaration text.
+    :param line_number: Source line used in validation errors.
+    :return: An empty section ready to receive rules or rule groups.
+    :raises ValueError: If the section declaration is malformed.
+    """
+    parts = [part.strip() for part in content[len(_SECTION_PREFIX):].split("|")]
+    if len(parts) != 3 or not all(parts):
+        raise ValueError(
+            f"Rubric section on line {line_number} must use "
+            "'id | title | aggregation'."
+        )
+    return RubricSection(
+        parts[0], parts[1], _parse_aggregation(parts[2], line_number)
+    )
 
 
 def _parse_automated_rule(

@@ -667,10 +667,11 @@ class RubricCommandTests(unittest.TestCase):
             )
             rubric = references / "rubric.txt"
             rubric.write_text(
-                "group: Root | sum\n"
-                "  rule: R-01 | Missing requirement | deduction=2\n"
-                "    comment_if: applied\n"
-                "      > Please address the missing requirement.\n",
+                "rubric: root | Root\n"
+                "  rubric-section: requirements | Requirements | sum\n"
+                "    rule: R-01 | Missing requirement | deduction=2\n"
+                "      comment_if: applied\n"
+                "        > Please address the missing requirement.\n",
                 encoding="utf-8",
             )
 
@@ -689,7 +690,7 @@ class RubricCommandTests(unittest.TestCase):
             self.assertIn(
                 f"> [Source rubric]({rubric.resolve()})", checklist_text
             )
-            self.assertIn("[**R-01**](../../references/rubric.txt#r-01)", checklist_text)
+            self.assertIn("[**root.requirements.R-01**]", checklist_text)
             self.assertFalse((references / "rubric-comments.md").exists())
             self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist_text)
             self.assertTrue((student_root / "notes.txt").is_file())
@@ -699,8 +700,8 @@ class RubricCommandTests(unittest.TestCase):
             )
             checklist.write_text(
                 checklist_text
-                .replace("Grading status: [ ]", "Grading status: [x]")
-                .replace("[ ] [**R-01**]", "[x] [**R-01**]"),
+                .replace("- [ ] Section complete", "- [x] Section complete")
+                .replace("[ ] [**root.requirements.R-01**]", "[x] [**root.requirements.R-01**]"),
                 encoding="utf-8",
             )
             (workspace / "comments.md").write_text(
@@ -741,8 +742,8 @@ class RubricCommandTests(unittest.TestCase):
             (workspace / "workspace.json").write_text("{}", encoding="utf-8")
             rubric = references / "rubric.txt"
             rubric.write_text(
-                "group: Root | sum\n"
-                "  group: Output | sum(cap=3)\n"
+                "rubric: root | Root\n"
+                "  rubric-section: output | Output | sum(cap=3)\n"
                 "    rule: R-01 | Missing output | deduction=2\n"
                 "      comment_if: applied\n"
                 "        > Missing output.\n"
@@ -774,9 +775,9 @@ class RubricCommandTests(unittest.TestCase):
                 checklist = checklist_path.read_text(encoding="utf-8")
                 checklist_path.write_text(
                     checklist
-                    .replace("Grading status: [ ]", "Grading status: [x]")
-                    .replace("[ ] [**R-01**]", "[x] [**R-01**]")
-                    .replace("[ ] [**R-02**]", "[x] [**R-02**]"),
+                    .replace("- [ ] Section complete", "- [x] Section complete")
+                    .replace("[ ] [**root.output.R-01**]", "[x] [**root.output.R-01**]")
+                    .replace("[ ] [**root.output.R-02**]", "[x] [**root.output.R-02**]"),
                     encoding="utf-8",
                 )
 

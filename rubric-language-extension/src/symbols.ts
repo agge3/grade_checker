@@ -46,7 +46,7 @@ function rubricScopes(source: string): RubricScope[] {
   for (let line = 0; line < lines.length; line += 1) {
     const text = lines[line];
     const trimmed = text.trimStart();
-    if (!/^(group|rule|auto_rule):/.test(trimmed)) continue;
+    if (!/^(rubric|rubric-section|group|rule|auto_rule):/.test(trimmed)) continue;
     const indent = text.length - trimmed.length;
     while (stack.length > 0 && indent <= stack[stack.length - 1].indent) {
       stack[stack.length - 1].endLine = line - 1;
@@ -76,8 +76,8 @@ function rubricScopes(source: string): RubricScope[] {
 function toDocumentSymbol(scope: RubricScope): DocumentSymbol {
   const header = scope.text.slice(scope.text.indexOf(":") + 1).trim();
   const parts = header.split("|").map((part) => part.trim());
-  const name = (parts.length >= 3 ? parts[1] : parts[0]) || scope.text;
-  const kind = scope.text.startsWith("group:")
+  const name = (parts.length >= 3 || scope.text.startsWith("rubric:") ? parts[1] : parts[0]) || scope.text;
+  const kind = /^(rubric|rubric-section|group):/.test(scope.text)
     ? SymbolKind.Namespace
     : SymbolKind.Field;
   return {

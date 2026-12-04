@@ -1,66 +1,53 @@
-# Output Rubric Guidance
+<!-- GENERATED RUBRIC GUIDANCE: EDIT THE SOURCE RUBRIC INSTEAD. -->
+# Rubric Guidance
+> Source rubric: [output_rubric.txt](output_rubric.txt)
 
-> Generated reference for the comments and conditions in
-> [`output_rubric.txt`](output_rubric.txt). Edit the source rubric rather than
-> this reference.
+## Overall Program Output — `output`
 
-## Overall Program Output
-
-**Aggregation:** `sum(cap=50)`
-
-When any child rule is applied:
-
+When `any_child_applied`:
 > The overall program output incurred one or more deductions.
 
-### Test Cases Failed
-
+### Test Cases Failed — `test-cases-failed`
 **Aggregation:** `sum`
 
-When any child rule is applied:
-
+When `any_child_applied`:
 > One or more required test cases failed.
 
-### O-TC1
+#### output.test-cases-failed.O-TC1
+**Test case 1 produces an incorrect result** — deduct `10`.
 
-When applied:
+When `applied`:
+> Test case 1: expected {expected}; observed {actual}.
 
-> Test case 1: expected `{expected}`; observed `{actual}`.
+#### output.test-cases-failed.O-TC2
+**Test case 2 produces an incorrect result** — deduct `10`.
 
-### O-TC2
+When `applied`:
+> Test case 2: expected {expected}; observed {actual}.
 
-When applied:
-
-> Test case 2: expected `{expected}`; observed `{actual}`.
-
-### Output Format
-
+### Output Format — `output-format`
 **Aggregation:** `sum(cap=20)`
 
-When any child rule is applied:
-
+When `any_child_applied`:
 > The program output did not follow the required format.
 
-### Format Conflict
-
+#### Format Conflict
 **Aggregation:** `select(1, highest_deduction)`
 
-Select at most one applicable rule. The highest deduction is selected when
-multiple rules are marked.
+##### output.output-format.OF-01
+**Required component is missing** — deduct `2`.
 
-### OF-01
+When `selected`:
+> Missing required component: {component}.
 
-When selected:
+##### output.output-format.OF-02
+**Component has an incorrect value** — deduct `1`.
 
-> Missing required component: `{component}`.
+When `selected`:
+> {component} was {actual}; expected {expected}.
 
-### OF-02
+##### output.output-format.OF-03
+**Component has an incorrect format** — deduct `1`.
 
-When selected:
-
-> `{component}` was `{actual}`; expected `{expected}`.
-
-### OF-03
-
-When selected:
-
-> `{component}` used `{actual_format}`; expected `{required_format}`.
+When `selected`:
+> {component} used {actual_format}; expected {required_format}.

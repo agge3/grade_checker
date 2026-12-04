@@ -4,6 +4,8 @@
   "patterns": [
     { "include": "#comments" },
     { "include": "#student-comment" },
+    { "include": "#rubric" },
+    { "include": "#rubric-section" },
     { "include": "#group" },
     { "include": "#rule" },
     { "include": "#auto-rule" },
@@ -14,6 +16,28 @@
     { "include": "#numbers" }
   ],
   "repository": {
+    "rubric": {
+      "match": "^([ \\t]*)(rubric)(:)([ \\t]*)([A-Za-z0-9_.-]+)([ \\t]*)(\\|)([ \\t]*)([^|]+?)[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.rubric.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "entity.name.tag.rubric-id.rubric" },
+        "7": { "name": "punctuation.separator.rubric" },
+        "9": { "name": "entity.name.section.rubric" }
+      }
+    },
+    "rubric-section": {
+      "match": "^([ \\t]*)(rubric-section)(:)([ \\t]*)([A-Za-z0-9_.-]+)([ \\t]*)(\\|)([ \\t]*)([^|]+?)([ \\t]*)(\\|)([ \\t]*)(sum(?:\\(cap=[0-9]+(?:\\.[0-9]+)?\\))?|select\\([1-9][0-9]*(?:,[ \\t]*highest_deduction)?\\))[ \\t]*$",
+      "captures": {
+        "2": { "name": "keyword.control.rubric-section.rubric" },
+        "3": { "name": "punctuation.separator.rubric" },
+        "5": { "name": "entity.name.tag.section-id.rubric" },
+        "7": { "name": "punctuation.separator.rubric" },
+        "9": { "name": "entity.name.section.rubric" },
+        "11": { "name": "punctuation.separator.rubric" },
+        "13": { "name": "support.function.aggregation.rubric" }
+      }
+    },
     "comments": {
       "patterns": [
         {

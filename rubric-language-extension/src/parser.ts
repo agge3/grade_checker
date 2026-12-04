@@ -14,9 +14,9 @@ export function validateRubric(source: string): Diagnostic[] {
     const entries = readEntries(source);
     if (entries.length === 0) throw new Error("Rubric is empty.");
     if (entries[0].indent !== 0) {
-      throw new Error("The root rubric group must start at indentation 0.");
+      throw new Error("The root rubric declaration must start at indentation 0.");
     }
-    const next = parseNode(entries, 0, 0);
+    const next = parseNode(entries, 0, 0, true);
     if (next !== entries.length) {
       throw new Error(`Unexpected rubric content on line ${entries[next].line}.`);
     }
@@ -80,18 +80,23 @@ function readEntries(source: string): Entry[] {
   return entries;
 }
 
-function parseNode(entries: Entry[], index: number, expectedIndent: number): number {
+function parseNode(entries: Entry[], index: number, expectedIndent: number, root = false): number {
   const entry = entries[index];
   if (entry.indent !== expectedIndent) {
     throw new Error(`Expected indentation ${expectedIndent} on rubric line ${entry.line}; found ${entry.indent}.`);
   }
+  const isRubric = root && entry.content.startsWith("rubric:");
+  const isSection = entry.content.startsWith("rubric-section:");
   const isGroup = entry.content.startsWith("group:");
   const isRule = entry.content.startsWith("rule:");
-  if (!isGroup && !isRule && !entry.content.startsWith("auto_rule:")) {
-    throw new Error(`Rubric line ${entry.line} must begin with 'group:', 'rule:', or 'auto_rule:'.`);
+  if (!isRubric && !isSection && !isGroup && !isRule && !entry.content.startsWith("auto_rule:")) {
+    throw new Error(`Rubric line ${entry.line} must begin with 'rubric:', 'rubric-section:', 'group:', 'rule:', or 'auto_rule:'.`);
   }
+  if (isSection && root) throw new Error("A rubric section cannot be the root declaration.");
   if (entry.content.startsWith("auto_rule:")) return parseAutoRule(entries, index, expectedIndent);
-  if (isGroup) parseGroup(entry);
+  if (isRubric) parseRubric(entry);
+  else if (isSection) parseSection(entry);
+  else if (isGroup) parseGroup(entry);
   else parseRule(entry);
   index += 1;
   let children = 0;
@@ -104,13 +109,36 @@ function parseNode(entries: Entry[], index: number, expectedIndent: number): num
       comments += 1;
     } else {
       if (isRule) throw new Error(`Rule cannot contain nested rubric nodes on line ${child.line}.`);
+      if (child.content.startsWith("rubric-section:") && !isRubric) {
+        if (isSection) throw new Error(`Rubric section cannot contain another section on line ${child.line}.`);
+        throw new Error(`Rubric section on line ${child.line} must be a direct child of the rubric container.`);
+      }
+      if (isRubric && !child.content.startsWith("rubric-section:")) {
+        throw new Error(`Rubric line ${child.line} must begin with 'rubric-section:' under the rubric container.`);
+      }
       index = parseNode(entries, index, child.indent);
       children += 1;
     }
   }
-  if (isGroup && children === 0) throw new Error(`Group has no child rules on line ${entry.line}.`);
+  if ((isGroup || isSection) && children === 0) throw new Error(`Group has no child rules on line ${entry.line}.`);
+  if (isRubric && children === 0) throw new Error(`Rubric has no rubric sections on line ${entry.line}.`);
   if (isRule && comments === 0) throw new Error(`Rule on rubric line ${entry.line} must include at least one student-facing comment.`);
   return index;
+}
+
+function parseRubric(entry: Entry): void {
+  const parts = entry.content.slice("rubric:".length).trim().split("|").map((part) => part.trim());
+  if (parts.length !== 2 || parts.some((part) => !part)) {
+    throw new Error(`Rubric on line ${entry.line} must use 'id | title'.`);
+  }
+}
+
+function parseSection(entry: Entry): void {
+  const parts = entry.content.slice("rubric-section:".length).trim().split("|").map((part) => part.trim());
+  if (parts.length !== 3 || parts.some((part) => !part)) {
+    throw new Error(`Rubric section on line ${entry.line} must use 'id | title | aggregation'.`);
+  }
+  parseAggregation(parts[2], entry.line);
 }
 
 function parseGroup(entry: Entry): void {

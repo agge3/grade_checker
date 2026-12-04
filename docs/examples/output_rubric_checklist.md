@@ -1,43 +1,35 @@
-# Output Rubric Checklist
+<!-- GENERATED RUBRIC CHECKLIST: RULES COME FROM THE SOURCE RUBRIC. -->
+# Rubric Checklist — Ada Lovelace
 
-> Editable per-submission grading record. Check the rules that apply and add
-> student-specific details in the additional-comment fields.
+> Per-submission grading record. Check the rules that apply.
 >
-> Review the applicable guidance through the relative links below.
+> [Source rubric](output_rubric.txt)
 > Overall notes: [notes.txt](notes.txt)
 
-Student: ____________________________________
-Submission: _________________________________
-Grading status: [ ] complete
+## Test Cases Failed — `test-cases-failed`
 
-## Overall Program Output
+> Deduction aggregation: `sum`
 
-- [Rubric guidance](output_rubric_comments.md#overall-program-output)
+- [ ] Section complete <!-- RUBRIC-SECTION: output.test-cases-failed -->
+- [Source rubric](output_rubric_comments.md#test-cases-failed-output-test-cases-failed)
 
-  - **Test Cases Failed** — `sum`
+- [ ] [**output.test-cases-failed.O-TC1**](output_rubric_comments.md#output-test-cases-failed-o-tc1) Test case 1 produces an incorrect result — deduction `10`
 
-    - [Rubric guidance](output_rubric_comments.md#test-cases-failed)
+- [ ] [**output.test-cases-failed.O-TC2**](output_rubric_comments.md#output-test-cases-failed-o-tc2) Test case 2 produces an incorrect result — deduction `10`
 
-      - [ ] **O-TC1** Test case 1 produces an incorrect result — deduction `10`
-        - [Rubric guidance](output_rubric_comments.md#o-tc1)
+## Output Format — `output-format`
 
-      - [ ] **O-TC2** Test case 2 produces an incorrect result — deduction `10`
-        - [Rubric guidance](output_rubric_comments.md#o-tc2)
+> Deduction aggregation: `sum(cap=20)`
 
-  - **Output Format** — `sum(cap=20)`
+- [ ] Section complete <!-- RUBRIC-SECTION: output.output-format -->
+- [Source rubric](output_rubric_comments.md#output-format-output-output-format)
 
-    - [Rubric guidance](output_rubric_comments.md#output-format)
+- **Format Conflict** — `select(1, highest_deduction)`
+  - [Source rubric](output_rubric_comments.md#format-conflict-output-output-format)
+  - Select at most 1 applicable rule(s).
 
-      - **Format Conflict** — `select(1, highest_deduction)`
+  - [ ] [**output.output-format.OF-01**](output_rubric_comments.md#output-output-format-of-01) Required component is missing — deduction `2`
 
-        - [Rubric guidance](output_rubric_comments.md#format-conflict)
-        - Select at most one applicable rule in this group.
+  - [ ] [**output.output-format.OF-02**](output_rubric_comments.md#output-output-format-of-02) Component has an incorrect value — deduction `1`
 
-          - [ ] **OF-01** Required component is missing — deduction `2`
-            - [Rubric guidance](output_rubric_comments.md#of-01)
-
-          - [ ] **OF-02** Component has an incorrect value — deduction `1`
-            - [Rubric guidance](output_rubric_comments.md#of-02)
-
-          - [ ] **OF-03** Component has an incorrect format — deduction `1`
-            - [Rubric guidance](output_rubric_comments.md#of-03)
+  - [ ] [**output.output-format.OF-03**](output_rubric_comments.md#output-output-format-of-03) Component has an incorrect format — deduction `1`

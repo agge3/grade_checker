@@ -315,13 +315,20 @@ for options, grading settings, fetching settings, extra credit, and method
 definitions.
 
 Structured manual deduction rubrics are independent workspace documents. The
-`core.rubric` module parses their two-space indentation grammar into groups and
-leaf rules. Group aggregation expressions such as `sum(cap=20)` and
-`select(1, highest_deduction)` define how deductions combine. The CLI renders
-the source into one editable `students/<submission>/rubric-checklist.md` and
-`notes.txt` per submission. Checklists contain only rule-selection checkboxes
-and links directly to the source rubric; the top-level link uses its absolute
-path, while rule and section links retain rubric anchors. Grader text is kept
+`core.rubric` module parses their two-space indentation grammar into a
+non-scoring rubric container, flat top-level rubric sections, nested rule
+groups, and leaf rules. A section may own rules directly and/or rule groups;
+each rule or group has one parent, and sections cannot nest. Section and group
+aggregation expressions such as `sum(cap=20)` and
+`select(1, highest_deduction)` define how deductions combine, with no
+assignment-level cap. The CLI renders the source into one editable
+`students/<submission>/rubric-checklist.md` and `notes.txt` per submission.
+Checklists contain rule-selection checkboxes and a separate Markdown
+completion task for every rubric section, allowing sections to be completed
+independently in one all-sections checklist. Completion is true only when every
+section task is checked. Links point directly to the source rubric; the
+top-level link uses its absolute path, while rule and section links retain
+rubric anchors. Grader text is kept
 in `notes.txt` instead of the checklist. `generate-comments` evaluates selected checklists
 and notes files, writes one `students/<submission>/comments.md` per
 submission, and maintains the cumulative `comments-summary.md` and
@@ -349,7 +356,8 @@ grammar for immediate rubric syntax coloring and launches a bundled TypeScript
 language server over IPC. The server validates the editor-facing structural
 grammar, publishes failures as LSP diagnostics, and supplies context-aware
 completions for declaration, aggregation, condition, and student-facing comment
-templates. The extension adds paired theme-aware decorations so text after `>`
+templates, rubric-section declarations, and section aggregations. The extension
+adds paired theme-aware decorations so text after `>`
 appears lighter than internal comments. Rolldown bundles the extension and
 server into a standalone `.vsix`; the installed extension does not require
 Python or a Grade Checker checkout. The Python parser remains authoritative for

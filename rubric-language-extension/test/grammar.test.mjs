@@ -27,3 +27,10 @@ test("TextMate grammar supports both group declaration forms", () => {
   assert.match(groupPatterns[1].match, /group/);
   assert.match(groupPatterns[0].match, /highest_deduction/);
 });
+
+test("TextMate grammar includes rubric and section declarations", () => {
+  assert.match(grammar.patterns.map(({ include }) => include).join(" "), /#rubric/);
+  assert.match(grammar.patterns.map(({ include }) => include).join(" "), /#rubric-section/);
+  assert.match(grammar.repository.rubric.match, /rubric/);
+  assert.match(grammar.repository["rubric-section"].match, /rubric-section/);
+});

@@ -1,8 +1,8 @@
-group: milestone4 | Milestone 4 Automated Checks | sum(cap=50)
+rubric: milestone4 | Milestone 4 Automated Checks
   comment_if: any_child_applied
     > Automated checks identified one or more Milestone 4 issues. Review the linked report evidence before finalizing the grade.
 
-  group: import-review | Import and submission warnings | sum(cap=5)
+  rubric-section: import-review | Import and submission warnings | sum(cap=5)
     comment_if: any_child_applied
       > The submission import or report contains a warning that requires manual review.
 
@@ -14,7 +14,7 @@ group: milestone4 | Milestone 4 Automated Checks | sum(cap=50)
         comment_if: applied
           > Submission warning: {warning}
 
-  group: build | Build failure | sum(cap=10)
+  rubric-section: build | Build failure | sum(cap=10)
     comment_if: any_child_applied
       > The submission did not build successfully.
 
@@ -26,7 +26,7 @@ group: milestone4 | Milestone 4 Automated Checks | sum(cap=50)
         comment_if: applied
           > The submission did not build successfully. See the build output report for details.
 
-  group: methods | Missing configured methods | sum(cap=19)
+  rubric-section: methods | Missing configured methods | sum(cap=19)
     comment_if: any_child_applied
       > One or more configured BinarySearchTree methods are missing an implementation body.
 
@@ -38,7 +38,7 @@ group: milestone4 | Milestone 4 Automated Checks | sum(cap=50)
         comment_if: applied
           > Missing required method implementation: {method.qualified_name}
 
-  group: documentation | Missing method documentation | sum(cap=10)
+  rubric-section: documentation | Missing method documentation | sum(cap=10)
     comment_if: any_child_applied
       > One or more configured methods are missing adjacent documentation.
 

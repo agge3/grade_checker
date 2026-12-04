@@ -379,6 +379,34 @@ python3 main.py generate-rubric-checklists \
   --rubric grading-workspaces/milestone2/references/rubric.txt
 ```
 
+Structured rubrics use a non-scoring `rubric` container and flat top-level
+`rubric-section` declarations. Each section has its own deduction aggregation
+and can contain rules directly, nested rule groups, or both. A section cannot
+contain another section, and assignment totals are not configured on the
+rubric container. For example:
+
+```text
+rubric: milestone2 | Milestone 2
+  rubric-section: output | Program output | sum(cap=20)
+    rule: format | Incorrect output format | deduction=2
+      comment_if: applied
+        > Match the required output format.
+    group: test-cases | Test cases | sum
+      rule: case1 | Test case 1 fails | deduction=5
+        comment_if: applied
+          > Test case 1 failed.
+  rubric-section: documentation | Documentation | sum
+    rule: missing | Documentation is incomplete | deduction=1
+      comment_if: applied
+        > Add the required documentation.
+```
+
+Each generated checklist includes every section. Its section-completion task
+list items are separate from rule-selection checkboxes, so a grader can finish
+sections independently in the same checklist. Comment generation groups
+feedback under those rubric sections. The checklist is considered complete
+when every section-completion item is checked.
+
 The command writes a checklist to `students/<submission>/rubric-checklist.md`
 and, when requested with `--create-notes`, a plain-text notes file at
 `students/<submission>/notes.txt`. In interactive mode, the command asks
@@ -430,8 +458,8 @@ the existing cumulative summary unchanged. If an older workspace-level
 `comments.md` exists, the first new run archives it as a legacy artifact and
 migrates the workspace to the summary-and-individual-comments layout.
 
-Each individual comments file remains grouped by the rubric's top-level
-sections. Group comments are indented blockquotes without deductions; rule
+Each individual comments file is grouped by the rubric's top-level sections.
+Section and rule-group comments are indented blockquotes without deductions; rule
 comments and rule-specific additional comments with positive deductions use
 `> (-N)` before the comment text; zero-deduction comments omit that prefix.
 Sections whose cap actually reduces the deduction use
@@ -445,8 +473,8 @@ The repository includes a standalone VS Code extension under
 `rubric-language-extension/`. It highlights `rubric.txt`, `rubric.md`, and
 `.rubric` files, validates the rubric grammar, and provides completion snippets.
 It also provides hierarchical document symbols and folding ranges, so VS Code
-Sticky Scroll, Outline, breadcrumbs, and code folding understand rubric groups
-and rules.
+Sticky Scroll, Outline, breadcrumbs, and code folding understand rubric
+sections, groups, and rules.
 Invalid syntax appears as an editor diagnostic on the relevant source line.
 
 Build and install the self-contained extension:
@@ -466,8 +494,8 @@ Python or a project virtual environment.
 The extension server is written in TypeScript and bundled with Rolldown, so the
 installed `.vsix` has no Python runtime or Grade Checker checkout requirement.
 The TextMate grammar is in `rubric-language-extension/syntaxes/`, and the
-extension offers snippets for groups, rules, conditional comments,
-aggregations, and student-facing comment templates.
+extension offers snippets for rubrics, rubric sections, groups, rules,
+conditional comments, aggregations, and student-facing comment templates.
 
 ### Submission report contents
 

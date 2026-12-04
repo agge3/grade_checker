@@ -9,6 +9,14 @@ const source = `group: Root | sum
         > Missing method.
 `;
 
+const sectioned = `rubric: assignment | Assignment
+  rubric-section: output | Output | sum
+    group: details | Details | sum
+      rule: R-01 | Missing method | deduction=1
+        comment_if: applied
+          > Missing method.
+`;
+
 test("builds nested rubric document symbols", () => {
   const symbols = rubricSymbols(source);
   assert.equal(symbols[0].name, "Root");
@@ -18,6 +26,14 @@ test("builds nested rubric document symbols", () => {
     [symbols[0].range.start.line, symbols[0].range.end.line],
     [0, 4],
   );
+});
+
+test("includes rubric sections in document symbols and folding", () => {
+  const symbols = rubricSymbols(sectioned);
+  assert.equal(symbols[0].name, "Assignment");
+  assert.equal(symbols[0].children[0].name, "Output");
+  assert.equal(symbols[0].children[0].children[0].name, "Details");
+  assert.equal(rubricFoldingRanges(sectioned).length, 4);
 });
 
 test("keeps an incomplete single-line declaration range valid", () => {

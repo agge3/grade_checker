@@ -18,6 +18,10 @@ maintainer must not move these entries into a numbered release or change
 
 ### Added
 
+- Added flat top-level rubric sections with section-level deduction
+  aggregations, independent checklist completion markers, and section-grouped
+  generated comments. The rubric container no longer caps the assignment total.
+
 - Restored rubric-language completion templates for automated `auto_rule`
   declarations and their `source`, `check`, and `for` metadata keywords.
 
@@ -39,6 +43,10 @@ maintainer must not move these entries into a numbered release or change
   and evidence remain visible when a TA overrides the deduction.
 
 ### Changed
+
+- Migrated structured rubrics in the m3, m3-revision, and m4 grading workspaces
+  to `rubric` and `rubric-section` declarations, recording local modification
+  and migration timestamps in source comments.
 
 - Rubric checklists now use an absolute path for the top-level source-rubric
   link, while rule and section links retain their anchors.

@@ -71,6 +71,74 @@ group: overall | Overall | sum
         self.assertIn("[**overall.output.missing**]", checklist)
         self.assertIn("[**overall.documentation.missing**]", checklist)
 
+    def test_rubric_sections_render_independent_completion_markers(self) -> None:
+        """Track completion per top-level section in one complete checklist."""
+        rubric_text = """\
+rubric: assignment | Assignment
+  rubric-section: implementation | Implementation | sum(cap=4)
+    rule: missing | Missing implementation | deduction=3
+      comment_if: applied
+        > Add the implementation.
+  rubric-section: extra | Extra credit | sum
+    rule: note | Extra credit reviewed | deduction=0
+      comment_if: applied
+        > Extra credit reviewed.
+"""
+        checklist = render_rubric_checklist(rubric_text, "rubric.txt")
+        self.assertIn(
+            "- [ ] Section complete <!-- RUBRIC-SECTION: assignment.implementation -->",
+            checklist,
+        )
+        self.assertIn(
+            "- [ ] Section complete <!-- RUBRIC-SECTION: assignment.extra -->",
+            checklist,
+        )
+
+        partly_complete = parse_completed_checklist(
+            checklist.replace(
+                "- [ ] Section complete <!-- RUBRIC-SECTION: assignment.implementation -->",
+                "- [x] Section complete <!-- RUBRIC-SECTION: assignment.implementation -->",
+            )
+        )
+        self.assertFalse(partly_complete.complete)
+        self.assertEqual(
+            partly_complete.completed_section_ids,
+            {"assignment.implementation"},
+        )
+
+        complete = parse_completed_checklist(
+            checklist
+            .replace("- [ ] Section complete", "- [x] Section complete")
+            .replace(
+                "[ ] [**assignment.implementation.missing**]",
+                "[x] [**assignment.implementation.missing**]",
+            )
+        )
+        self.assertTrue(complete.complete)
+        self.assertEqual(len(complete.section_ids), 2)
+        comments = render_compiled_comments(
+            rubric_text,
+            complete,
+            "Ada Lovelace",
+            "checklist.md",
+            "rubric.txt",
+        )
+        self.assertIn("## Implementation (total: -3)", comments)
+        self.assertIn("(-3) Add the implementation.", comments)
+
+    def test_rubric_sections_cannot_nest(self) -> None:
+        """Reject a section declaration nested inside another rubric section."""
+        rubric_text = """\
+rubric: assignment | Assignment
+  rubric-section: parent | Parent | sum
+    rubric-section: child | Child | sum
+      rule: issue | Issue | deduction=1
+        comment_if: applied
+          > Explain the issue.
+"""
+        with self.assertRaisesRegex(ValueError, "cannot contain another section"):
+            parse_rubric(rubric_text)
+
     def test_parse_preserves_groups_rules_and_comments(self) -> None:
         """Parse the example tree with its aggregation and comment metadata."""
         rubric = parse_rubric(RUBRIC_TEXT)
@@ -144,7 +212,7 @@ group: overall | Overall | sum
             "a" * 64,
         )
         checklist = (
-            checklist.replace("Grading status: [ ]", "Grading status: [x]")
+            checklist.replace("- [ ] Section complete", "- [x] Section complete")
             .replace("[ ] [**TC-01**]", "[x] [**TC-01**]")
             .replace("[ ] [**OF-01**]", "[x] [**OF-01**]")
         )
@@ -194,6 +262,7 @@ group: Root | sum
 """
         checklist_text = (
             render_rubric_checklist(rubric_text, "guidance.md")
+            .replace("- [ ] Section complete", "- [x] Section complete")
             .replace("[ ] [**R-01**]", "[x] [**R-01**]")
             .replace("[ ] [**R-02**]", "[x] [**R-02**]")
         )

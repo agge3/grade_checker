@@ -42,7 +42,7 @@ connection.onFoldingRanges(({ textDocument }) => {
 connection.onCompletion(({ textDocument, position }) => {
   const source = documents.get(textDocument.uri)?.getText() ?? "";
   const line = source.split(/\r?\n/)[position.line]?.slice(0, position.character).trimStart() ?? "";
-  if (line.startsWith("group:") && line.includes("|")) {
+  if ((line.startsWith("group:") || line.startsWith("rubric-section:")) && line.includes("|")) {
     return [
       { label: "sum", kind: CompletionItemKind.Value, detail: "Add every child deduction." },
       { label: "sum(cap=N)", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "sum(cap=${1:20})", detail: "Cap child deductions." },
@@ -64,6 +64,8 @@ connection.onCompletion(({ textDocument, position }) => {
   ];
   if (line.startsWith(">")) return [{ label: "student-facing comment", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "${1:Explain the issue to the student.}" }];
   return [
+    { label: "rubric", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "rubric: ${1:assignment} | ${2:Assignment rubric}" },
+    { label: "rubric-section", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "rubric-section: ${1:section-id} | ${2:Section title} | ${3:sum}" },
     { label: "group", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "group: ${1:group-id} | ${2:Group title} | ${3:sum}" },
     { label: "rule", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "rule: ${1:R-01} | ${2:Issue title} | deduction=${3:1}" },
     { label: "auto_rule", kind: CompletionItemKind.Snippet, insertTextFormat: InsertTextFormat.Snippet, insertText: "auto_rule: ${1:MISSING-METHOD} | ${2:A method is missing}\n  source: ${3:reporter}\n  check: ${4:method.exists}\n  for: ${5:required_methods}\n  create_rule: ${6:MISSING-METHOD-\\{method.key\\}} | ${7:Missing \\{method.signature\\}} | deduction=${8:1}\n    comment_if: applied\n      > ${9:Missing \\{method.qualified_name\\}}", detail: "Create an automated rule template with metadata and a generated rule." },

@@ -1,8 +1,8 @@
-group: Overall Program Output | sum(cap=50)
+rubric: output | Overall Program Output
   comment_if: any_child_applied
     > The overall program output incurred one or more deductions.
 
-  group: Test Cases Failed | sum
+  rubric-section: test-cases-failed | Test Cases Failed | sum
     comment_if: any_child_applied
       > One or more required test cases failed.
 
@@ -14,7 +14,7 @@ group: Overall Program Output | sum(cap=50)
       comment_if: applied
         > Test case 2: expected {expected}; observed {actual}.
 
-  group: Output Format | sum(cap=20)
+  rubric-section: output-format | Output Format | sum(cap=20)
     comment_if: any_child_applied
       > The program output did not follow the required format.
 
