@@ -68,8 +68,9 @@ group: overall | Overall | sum
         )
 
         checklist = render_rubric_checklist(rubric_text, "rubric.md")
-        self.assertIn("[**overall.output.missing**]", checklist)
-        self.assertIn("[**overall.documentation.missing**]", checklist)
+        self.assertIn("<!-- RUBRIC-RULE: overall.output.missing -->", checklist)
+        self.assertIn("<!-- RUBRIC-RULE: overall.documentation.missing -->", checklist)
+        self.assertNotIn("overall.output.missing", checklist.splitlines()[0])
 
     def test_rubric_sections_render_independent_completion_markers(self) -> None:
         """Track completion per top-level section in one complete checklist."""
@@ -110,8 +111,7 @@ rubric: assignment | Assignment
             checklist
             .replace("- [ ] Section complete", "- [x] Section complete")
             .replace(
-                "[ ] [**assignment.implementation.missing**]",
-                "[x] [**assignment.implementation.missing**]",
+                "- [ ] Section complete", "- [x] Section complete",
             )
         )
         self.assertTrue(complete.complete)
@@ -193,11 +193,10 @@ rubric: assignment | Assignment
         self.assertIn("# Rubric Checklist — Ada Lovelace", checklist)
         self.assertIn("> [Source rubric](/work/references/rubric.txt)", checklist)
         self.assertIn("<!-- RUBRIC-SHA256: " + "a" * 64 + " -->", checklist)
-        self.assertIn("[**OF-01**](../../references/rubric-comments.md#of-01)", checklist)
+        self.assertIn("[(-2) Missing component](../../references/rubric-comments.md#of-01)", checklist)
         self.assertIn("Overall notes: [notes.txt](notes.txt)", checklist)
-        self.assertIn("[ ] [**OF-01**]", checklist)
-        self.assertIn("deduction `2`", checklist)
-        self.assertNotIn("OF-01**](../../references/rubric-comments.md#of-01) Missing component — deduction `2` — aggregation", checklist)
+        self.assertIn("[ ] [(-2) Missing component]", checklist)
+        self.assertNotIn("OF-01", checklist)
         self.assertNotIn("Additional comment:", checklist)
         self.assertNotIn("Student:", checklist)
         self.assertNotIn("Submission:", checklist)
@@ -213,12 +212,12 @@ rubric: assignment | Assignment
         )
         checklist = (
             checklist.replace("- [ ] Section complete", "- [x] Section complete")
-            .replace("[ ] [**TC-01**]", "[x] [**TC-01**]")
-            .replace("[ ] [**OF-01**]", "[x] [**OF-01**]")
+            .replace("[ ] [(-10) Test case 1 fails]", "[x] [(-10) Test case 1 fails]")
+            .replace("[ ] [(-2) Missing component]", "[x] [(-2) Missing component]")
         )
         checklist = checklist.replace(
-            "Test case 1 fails — deduction `10`\n",
-            "Test case 1 fails — deduction `10`\n"
+            "<!-- RUBRIC-RULE: TC-01 -->\n",
+            "<!-- RUBRIC-RULE: TC-01 -->\n"
             "  - Additional comment: observed wrong value\n",
         )
         parsed = parse_completed_checklist(checklist)
@@ -263,8 +262,8 @@ group: Root | sum
         checklist_text = (
             render_rubric_checklist(rubric_text, "guidance.md")
             .replace("- [ ] Section complete", "- [x] Section complete")
-            .replace("[ ] [**R-01**]", "[x] [**R-01**]")
-            .replace("[ ] [**R-02**]", "[x] [**R-02**]")
+            .replace("[ ] [(-1) Rule 1]", "[x] [(-1) Rule 1]")
+            .replace("[ ] [(-1) Rule 2]", "[x] [(-1) Rule 2]")
         )
         checklist_text = checklist_text.replace(
             "Missing output — deduction `2`\n",

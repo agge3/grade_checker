@@ -44,6 +44,9 @@ maintainer must not move these entries into a numbered release or change
 
 ### Changed
 
+- Rubric checklist entries now hide rule identifiers and show deductions as
+  parenthesized negative values before rule titles.
+
 - Migrated structured rubrics in the m3, m3-revision, and m4 grading workspaces
   to `rubric` and `rubric-section` declarations, recording local modification
   and migration timestamps in source comments.

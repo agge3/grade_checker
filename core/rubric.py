@@ -261,10 +261,17 @@ _CAP_PATTERN = re.compile(r"^sum\(cap=(?P<cap>[0-9]+(?:\.[0-9]+)?)\)$")
 _SELECT_PATTERN = re.compile(
     r"^select\((?P<count>[1-9][0-9]*)(?:,\s*(?P<selection>[a-z_]+))?\)$"
 )
+# Match a rule checkbox and recover its stable identifier. The first two
+# alternatives read older checklists that showed a bold identifier directly;
+# the last reads the current linked title followed by an HTML metadata comment,
+# keeping identifiers available to the parser without displaying them. The
+# state and identifier captures drive grading selections and comment parsing.
 _RULE_CHECKBOX_PATTERN = re.compile(
     r"^\s*-\s+\[(?P<state>[ xX])\]\s+"
     r"(?:\*\*(?P<plain_identifier>[^*]+)\*\*|"
-    r"\[\*\*(?P<linked_identifier>[^*]+)\*\*\]\([^)]+\))"
+    r"\[\*\*(?P<linked_identifier>[^*]+)\*\*\]\([^)]+\)|"
+    r"\[[^]]+\]\([^)]+\)\s+<!--\s*RUBRIC-RULE:\s*"
+    r"(?P<hidden_identifier>[A-Za-z0-9_.-]+)\s*-->)"
 )
 _SECTION_COMPLETION_PATTERN = re.compile(
     r"^\s*-\s+\[(?P<state>[ xX])\]\s+Section complete"
@@ -614,6 +621,7 @@ def parse_completed_checklist(text: str) -> CompletedRubricChecklist:
             identifier = (
                 rule_match.group("plain_identifier")
                 or rule_match.group("linked_identifier")
+                or rule_match.group("hidden_identifier")
                 or ""
             ).strip()
             if identifier in listed_rule_ids:
@@ -1149,10 +1157,11 @@ def _render_checklist_group(
         indentation = "  " * child_depth
         rule_anchor = _markdown_anchor(child.identifier)
         checkbox = "x" if child.automated_status == "fail" else " "
+        deduction = f"(-{_format_number(child.deduction)}) "
         output.append(
-            f"{indentation}- [{checkbox}] [**{child.identifier}**]"
-            f"({guidance_url}#{rule_anchor}) {child.title}"
-            f" — deduction `{_format_number(child.deduction)}`"
+            f"{indentation}- [{checkbox}] [{deduction}{child.title}]"
+            f"({guidance_url}#{rule_anchor}) "
+            f"<!-- RUBRIC-RULE: {child.identifier} -->"
         )
         if child.automated_status is not None:
             details = [f"status=`{child.automated_status.upper()}`"]
