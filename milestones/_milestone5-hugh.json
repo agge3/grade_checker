@@ -281,5 +281,14 @@
 	],
 	"files": [
 		"milestone5.json"
-	]
+	],
+	"submission": {
+		"required_files": [
+			"cache_manager.cpp",
+			"hash_table.cpp",
+			"doubly_linked_list.cpp",
+			"binary_search_tree.cpp"
+		],
+		"optional_files": ["README.md"]
+	}
 }
