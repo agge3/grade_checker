@@ -1,0 +1,223 @@
+// Last modified before rubric-section migration: 2026-11-07 20:11:18 -08:00
+// Migrated: 2026-11-30 16:47:21 -08:00
+rubric: m3-revision | Milestone 3 Manual Deductions
+  rubric-section: program-output | Program output | sum(cap=50)
+    group: inconsistent | Inconsistent program output format | sum(cap=20)
+      comment_if: any_child_applied
+        > printTable() output is not formatted like expected output for all 5 test cases. The output MUST closely match the expected output. The details matter.
+
+      group: cache-manager-output | Print cache manager to console issue | sum
+        group: cache-label | Cache manager section label issue | sum
+          rule: end | Missing end of cache message | deduction=3
+            comment_if: applied
+              > Missing end of cache message
+          rule: start | Missing start of cache message | deduction=3
+            comment_if: applied
+              > Missing start of cache message
+
+      group: table-output | Print table to console issue | sum
+        group: table-label | Table section label issue | sum
+          rule: end | Missing end of table message | deduction=3
+            comment_if: applied
+              > Missing end of table message
+          rule: start | Missing start of table message | deduction=3
+            comment_if: applied
+              > Missing start of table message
+          group: table-details | Missing start of table details | sum(cap=6)
+            rule: count | Does not list number of entries in table | deduction=3
+              comment_if: applied
+                > Does not list number of entries in table
+            rule: duplicate-address | Duplicate node address is printed | deduction=3
+              comment_if: applied
+                > Duplicate node address is printed
+            rule: unlogged | Using cout instead of logToFileAndConsole() | deduction=0
+              comment_if: applied
+                > Using cout instead of logToFileAndConsole()
+
+        group: bucket-label | Bucket label issue | select(1, highest_deduction)
+          rule: missing | Bucket label is not printed at all | deduction=3
+            comment_if: applied
+              > Missing bucket label before node contents
+          rule: empty-missing | OR: Bucket label is not printed sometimes (like when buckets are empty) | deduction=3
+            comment_if: applied
+              > Every bucket of the hash table must be printed
+          rule: repeated | OR: Bucket label is printed for every node in the same bucket | deduction=3
+            comment_if: applied
+              > Each bucket of the hash table should only print the label once
+
+        group: node-content | Node content format issue | sum
+          rule: key-only | Only node key is printed | deduction=3
+            comment_if: applied
+              > Only node key is printed
+          rule: not-separate | Node contents aren't printed in separate lines | deduction=3
+            comment_if: applied
+              > Node contents aren't printed in separate lines
+
+      group: fifo-output | Print FIFO list to console issue | sum
+        group: fifo-label | FIFO list section label issue | sum
+          rule: end | Missing end of list message | deduction=3
+            comment_if: applied
+              > Missing end of list message
+          rule: start | Missing start of list message | deduction=3
+            comment_if: applied
+              > Missing start of list message
+
+        group: list-node-content | List Node content format issue | sum
+          rule: incorrect | Incorrect node key format | deduction=3
+            comment_if: applied
+              > Incorrect node key format
+
+
+    group: test-1 | Test case 1 issue | sum(cap=10)
+      rule: failed | Test 1 failed | deduction=10
+        comment_if: applied
+          > Test 1 failed
+    group: test-2 | Test case 2 issue | sum(cap=10)
+      rule: failed | Test 2 failed | deduction=10
+        comment_if: applied
+          > Test 2 failed
+    group: test-3 | Test case 3 issue | sum(cap=10)
+      rule: inefficient-node-access | Cache data is not moved to front after being accessed | deduction=3
+        comment_if: applied
+          > Node: 510 is still the last node in the FIFO list after being accessed.
+      rule: failed | Test 3 failed | deduction=10
+        comment_if: applied
+          > Test 3 failed
+
+    group: test-4 | Test case 4 issue | sum(cap=10)
+      rule: failed | Test 4 failed | deduction=10
+        comment_if: applied
+          > Test 4 failed
+    group: test-5 | Test case 5 issue | sum(cap=10)
+      rule: failed | Test 5 failed | deduction=10
+        comment_if: applied
+          > Test 5 failed
+
+
+  rubric-section: submission-format | Submission format issue | sum
+    rule: single-file | Single diagram file | deduction=0
+      comment_if: applied
+        > Please submit class and sequence diagrams as separate files. Future milestones will not accept these files.
+    rule: not-in-directory | Diagram file not in UML directory | deduction=0
+      comment_if: applied
+        > Please submit diagram files in a 'uml' directory. Refer to the email on Canvas for more format guidelines. Future milestones will not accept these files
+    group: diagram-names | Diagram files don't have clear names: Cumulative | sum
+      rule: class-name | Class diagram file name does not contain the word 'class' | deduction=0
+        comment_if: applied
+          > Please submit class diagram files with the word 'class' in it's name. Refer to the email on Canvas for more format guidelines. Future milestones will not accept these files
+      rule: sequence-name | Class diagram file name does not contain the word 'sequence' | deduction=0
+        comment_if: applied
+          > Please submit sequence diagram files with the word 'sequence' in it's name. Refer to the email on Canvas for more format guidelines. Future milestones will not accept these files
+
+  rubric-section: class-diagram | UML Class Diagram: 10 | sum(cap=10)
+    // comment_if: any_child_applied
+      // Student get at least 5 points for submitting a valid class diagram no matter deductions.
+      // Cumulative deduction
+
+    group: class-submission | Diagram submission issue | select(1, highest_deduction)
+      rule: missing | Missing class diagram files | deduction=10
+        comment_if: selected
+          > Missing class diagram files
+      rule: invalid | The provided file is not a class diagram | deduction=10
+        comment_if: selected
+          > The provided file is not class diagram. Please refer to class reading slides for examples.
+
+    group: class-issues | Diagram issues | sum(cap=5)
+      group: missing-classes | Missing relevant classes | sum
+        rule: cache-manager | Missing cache manager class | deduction=3
+          comment_if: applied
+            > Missing cache manager class
+        rule: table | Missing hash table class | deduction=3
+          comment_if: applied
+            > Missing hash table class
+        rule: hash-node | Missing hash node class | deduction=3
+          comment_if: applied
+            > Missing hash node class
+        rule: list | Missing doubly linked list class | deduction=3
+          comment_if: applied
+            > Missing doubly linked list class
+        rule: list-node | Missing DLL Node class | deduction=3
+          comment_if: applied
+            > Missing DLL Node class
+
+      group: class-relationships | Class relationship errors | sum
+        group: incomplete-relationship | Incomplete relationship | sum
+          rule: hash-node | Missing HashNode class | deduction=3
+            comment_if: applied
+              > Missing HashNode class in the class diagram.
+          rule: fifo-node-hash-node | Missing relationship between HashNode class and DLLNode class | deduction=3
+            comment_if: applied
+              > Missing relationship between HashNode class and DLLNode class.
+
+        group: wrong-relationship | Wrong relationship (Not using composition (solid diamond)) | select(1, highest_deduction)
+          comment_if: selected
+            // (if student uses line/arrows with diamond)
+            > Be careful with using arrows and diamonds on the same line/relationship. That is technically not valid UML.
+          rule: aggregation | Used aggregation (hollow diamond) | deduction=2
+            comment_if: selected
+              > nodes and their data structure have a composition relationship. The hash node class cannot meaningfully exist without the hash table.
+          rule: other-relation | Else (using lines or arrows) | deduction=4
+            comment_if: selected
+              > Incorrect relationship used. Lines and arrows mean something in class UMLs. The lines used do not represent the data structure-to-node composition relationship
+
+        group: class-modifiers | Incorrect availability modifiers | sum
+          rule: private-fields | HashNode data fields are private | deduction=3
+            comment_if: applied
+              > HashNode properties/attributes are public, not private.
+          rule: multiplicity | Hash-table multiplicity is incorrect | deduction=0
+            comment_if: applied
+              > Hash-table multiplicity is incorrect
+            // comment_if: applied
+            //   > No deduction is assigned for hash-table multiplicity.
+          rule: label | A missing relationship/arrow label | deduction=0
+            comment_if: applied
+              > A missing relationship/arrow label
+            // comment_if: applied
+              // > No deduction is assigned when the comment refers only to a missing
+              // > arrow or relationship label.
+
+  // Legitibility issue is typically from hand drawn diagrams, low image quality, cropped files, etc.
+      rule: medium | Diagram is somewhat difficult to read | deduction=3
+        comment_if: applied
+          > Diagram is somewhat difficult to read
+      rule: low | Diagram is very difficult to read | deduction=5
+        comment_if: applied
+          > Diagram is very difficult to read
+
+  rubric-section: sequence-diagram | UML Sequence Diagram: 10 | sum(cap=10)
+    // comment_if: any_child_applied
+      // > Student get at least 5 points for submitting a valid sequence diagram no matter deductions.
+      // > Cumulative deduction
+    group: class-submission | Diagram submission issue | select(1, highest_deduction)
+      rule: missing | Missing sequence diagram file(s) | deduction=10
+        comment_if: selected
+          > Missing sequence diagram file(s)
+      rule: invalid | The provided file is not sequence diagram | deduction=10
+        comment_if: selected
+          > The provided file is not sequence diagram. Please refer to class reading slides for examples. What you have is more of a flowchart. The sequence diagram should be detailed and show multiple unique method calls. You could do a diagram that represents: a test case, an example usage of the data structure, etc.
+    group: class-issues | Diagram issues | sum(cap=5)
+      group: activation-bars | Activation bar issues: Either or | select(1, highest_deduction)
+        rule: missing | Missing activation bars | deduction=3
+          comment_if: selected
+            > Missing activation bars. How do you know which class/entity is actively executing?
+        rule: wrong | Else: bars used incorrectly | deduction=1
+          comment_if: selected
+            > Activation bar is not used correctly. The bar represents when the class/entity is actively executing
+      rule: return | No Return Message | deduction=2
+        comment_if: applied
+          > No return messages: are you sure the objects aren't returning anything back after being called?
+      rule: detail | Not enough details in diagram | deduction=4
+        comment_if: applied
+          > Diagram not detailed enough. The diagram should show multiple unique method calls. You could do a diagram that represents a test case or an example usage of the data structure, etc.
+      rule: hash-node | Missing HashNode in a sequence diagram | deduction=3
+        comment_if: applied
+          > The sequence diagram should include the HashNode when the node is part
+          > of the interaction being illustrated.
+
+  // Legitibility issue is typically from hand drawn diagrams, low image quality, cropped files, etc.
+      rule: medium | Sequence diagram is somewhat difficult to read | deduction=3
+        comment_if: applied
+          > Sequence diagram is somewhat difficult to read
+      rule: low | Sequence diagram is very difficult to read | deduction=5
+        comment_if: applied
+          > Sequence diagram is very difficult to read

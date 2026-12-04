@@ -1,0 +1,153 @@
+// Last modified before rubric-section migration: 2026-11-30 15:38:00 -08:00
+// Migrated: 2026-11-30 16:47:21 -08:00
+rubric: m4 | Milestone 4 Deductions
+    // Automated checks identified one or more Milestone 4 issues. Review the linked report evidence before finalizing the grade.
+  rubric-section: auto | Automated Checks | sum
+    group: import | Import and submission warnings | sum(cap=0)
+			comment_if: any_child_applied
+				> The submission import or report contains a warning that requires manual review.
+			auto_rule: warning | Submission warning
+				source: importer
+				check: submission.warning
+				for: submission_warnings
+				create_rule: {finding.key} | Submission import warning: {warning} | deduction=0
+					comment_if: applied
+						> Submission warning: {warning}
+
+		group: build | Build failure | sum(cap=1)
+			comment_if: any_child_applied
+				> The submission did not build successfully.
+
+			auto_rule: build-failure | The submission does not build
+				source: reporter
+				check: build.success
+				for: build_result
+				create_rule: {finding.key} | Build check failed | deduction=1
+					comment_if: applied
+						> The submission did not build successfully.
+
+		group: methods | Missing configured methods | sum(cap=38)
+			comment_if: any_child_applied
+				> One or more configured BinarySearchTree methods are missing an implementation body.
+
+			auto_rule: missing | Missing configured method
+				source: reporter
+				check: method.exists
+				for: required_methods
+				create_rule: missing-{method.name} | Missing {method.name} | deduction=2
+					comment_if: applied
+						> Missing required method implementation: {method.qualified_name}
+
+		group: documentation | Missing method documentation | sum(cap=19)
+			comment_if: any_child_applied
+				> One or more configured methods are missing adjacent documentation.
+
+			auto_rule: missing | Missing method documentation
+				source: reporter
+				check: method.documentation
+				for: required_methods
+				create_rule: missing-{method.name} | Missing {method.name} docs | deduction=1
+					comment_if: applied
+						> Add documentation describing the purpose and behavior of {method.qualified_name}.
+
+	rubric-section: file-header | File Header issues | sum
+		rule: missing-student-name | File header does not have student name | deduction=13
+			comment_if: applied
+		  	> File header does not have student name
+
+  rubric-section: class-diagram | UML Class Diagram | sum(cap=10)
+    // comment_if: any_child_applied
+      // Student get at least 5 points for submitting a valid class diagram no matter deductions.
+      // Cumulative deduction
+
+    group: class-submission | Diagram submission issue | select(1, highest_deduction)
+      rule: missing | Missing class diagram files | deduction=10
+        comment_if: selected
+          > Missing class diagram files
+      rule: invalid | The provided file is not a class diagram | deduction=10
+        comment_if: selected
+          > The provided file is not class diagram. Please refer to class reading slides for examples.
+
+    group: class-issues | Diagram issues | sum(cap=5)
+      group: missing-classes | Missing relevant classes | sum
+        rule: bst | Missing Binary Search Tree class | deduction=3
+          comment_if: applied
+            > Missing Binary Search Tree class
+        rule: bst-node | Missing TreeNode class | deduction=3
+          comment_if: applied
+            > Missing TreeNode class
+
+
+			group: wrong-relationship | Wrong relationship (Not using composition (solid diamond)) | select(1, highest_deduction)
+				comment_if: selected
+					// (if student uses line/arrows with diamond)
+					> Be careful with using arrows and diamonds on the same line/relationship. That is technically not valid UML.
+				rule: aggregation | Used aggregation (hollow diamond) | deduction=2
+					comment_if: selected
+						> nodes and their data structure have a composition relationship. The tree node class cannot meaningfully exist without the BST.
+				rule: other-relation | Else (using lines or arrows) | deduction=4
+					comment_if: selected
+						> Incorrect relationship used. Lines and arrows mean something in class UMLs. The lines used do not represent the data structure-to-node composition relationship
+
+			group: other-issues | Incorrect availability modifiers | sum
+				rule: private-fields | TreeNode data fields are private | deduction=3
+					comment_if: applied
+						> TreeNode properties/attributes availabilities do not match the defined modifers
+				rule: multiplicity | One of the relationship multiplicities is incorrect | deduction=0
+					comment_if: applied
+						> Incorrect multiplicities in one of the relationships
+					
+				rule: label | A missing relationship/arrow label | deduction=0
+					comment_if: applied
+						> A missing relationship/arrow label
+					// comment_if: applied
+						// > No deduction is assigned when the comment refers only to a missing
+						// > arrow or relationship label.
+
+  // Legitibility issue is typically from hand drawn diagrams, low image quality, cropped files, etc.
+      rule: medium | Diagram is somewhat difficult to read | deduction=3
+        comment_if: applied
+          > Diagram is somewhat difficult to read
+      rule: low | Diagram is very difficult to read | deduction=5
+        comment_if: applied
+          > Diagram is very difficult to read
+
+  rubric-section: sequence-diagram | UML Sequence Diagram | sum(cap=10)
+    // comment_if: any_child_applied
+      // > Student get at least 5 points for submitting a valid sequence diagram no matter deductions.
+      // > Cumulative deduction
+    group: submission | Diagram submission issue | select(1, highest_deduction)
+      rule: missing | Missing sequence diagram file(s) | deduction=10
+        comment_if: selected
+          > Missing sequence diagram file(s)
+      rule: invalid | The provided file is not sequence diagram | deduction=10
+        comment_if: selected
+          > The provided file is not sequence diagram. Please refer to class reading slides for examples. What you have is more of a flowchart. The sequence diagram should be detailed and show multiple unique method calls. You could do a diagram that represents: a test case, an example usage of the data structure, etc.
+    group: issues | Diagram issues | sum(cap=5)
+      group: activation-bars | Activation bar issues | select(1, highest_deduction)
+        rule: missing | Missing activation bars | deduction=3
+          comment_if: selected
+            > Missing activation bars. How do you know which class/entity is actively executing?
+        rule: wrong-usage | bars used incorrectly | deduction=1
+          comment_if: selected
+            > Activation bar is not used correctly. The bar represents when the class/entity is actively executing
+
+      rule: return | No Return Message | deduction=2
+        comment_if: applied
+          > No return messages: are you sure the objects aren't returning anything back after being called?
+      rule: detail | Not enough details in diagram | deduction=4
+        comment_if: applied
+          > Diagram not detailed enough. The diagram should show multiple unique method calls. You could do a diagram that represents a test case or an example usage of the data structure, etc.
+      group: missing | Missing a class | sum
+				rule: bst-node | Missing BST node in sequence diagram | deduction=3
+					comment_if: applied
+						> The sequence diagram should include the BST Node when the node is part
+						> of the interaction being illustrated.
+
+  // Legitibility issue is typically from hand drawn diagrams, low image quality, cropped files, etc.
+      rule: medium | Sequence diagram is somewhat difficult to read | deduction=3
+        comment_if: applied
+          > Sequence diagram is somewhat difficult to read
+      rule: low | Sequence diagram is very difficult to read | deduction=5
+        comment_if: applied
+          > Sequence diagram is very difficult to read
